@@ -1,21 +1,23 @@
 import asyncio
 import logging
+import re
 import time
-from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+# scheme://userinfo@ — the authority ends at the first / ? #, and the userinfo
+# at its last @ (as httpx parses it). Not urlsplit(): it raises on a "[" or "]"
+# in the password, which httpx accepts.
+_USERINFO_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@")
 
 
 def _redact_userinfo(url: str) -> str:
     """`url` with any user:password@ part masked, for logging. httpx sends a
     QBIT_HOST userinfo as Basic auth (e.g. to a proxy in front of qBit), so
     it is a credential and must not reach the log."""
-    parts = urlsplit(url)
-    if "@" not in parts.netloc:
-        return url
-    return urlunsplit(parts._replace(netloc="***@" + parts.netloc.rpartition("@")[2]))
+    return _USERINFO_RE.sub(r"\1***@", url, count=1)
 
 
 class QBitClient:
