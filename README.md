@@ -126,7 +126,7 @@ Pre-releases do **not** update `latest`.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `QBIT_HOST` | Yes | — | qBittorrent Web UI URL (e.g. `http://qbit:8080`) |
+| `QBIT_HOST` | Yes | — | qBittorrent Web UI URL (e.g. `http://qbit:8080`). A `user:password@` part is sent as HTTP Basic auth (e.g. for a proxy in front of qBit) and is masked in the log |
 | `QBIT_USERNAME` | Yes | `admin` | qBittorrent username |
 | `QBIT_PASSWORD` | Yes | — | qBittorrent password |
 | `SECRET_KEY` | No | auto-generated | JWT signing key. Auto-generated and persisted to the data volume if not set |
@@ -135,6 +135,7 @@ Pre-releases do **not** update `latest`.
 | `SECURE_COOKIES` | No | `false` | Set to `true` behind an HTTPS reverse proxy |
 | `QBIT_BROWSER_HOST` | No | — | Browser-accessible qBittorrent URL (used for the browser auth feature) |
 | `JWT_EXPIRY_MINUTES` | No | `720` | Session token lifetime in minutes (default: 12 hours) |
+| `JWT_ALGORITHM` | No | `HS256` | JWT signing algorithm: `HS256`, `HS384` or `HS512`. Any other value stops startup with a config error |
 | `LOGIN_RATE_LIMIT` | No | `5` | Max login attempts per minute per IP |
 | `TRUSTED_PROXIES` | No | — | Comma-separated list of trusted reverse proxy IPs or CIDRs (e.g. `10.0.0.1,172.18.0.0/16`; a JSON array also works). Ensures rate limiting counts the real client IP, not the proxy. Host names are not supported, and a malformed entry stops startup with a config error |
 | `REFRESH_RATE` | No | `5` | Dashboard polling interval in seconds on first run (range: 2–300). Once set, the admin panel value takes precedence — this env var only seeds the default for new deployments |
@@ -193,7 +194,7 @@ If your reverse proxy runs on a different IP from the container, set `TRUSTED_PR
 - **Rate limiting** — 5 login attempts per minute per IP
 - **Password policy** — enforced on all new accounts; weak existing passwords are flagged
 - **Security headers** — CSP, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy
-- **Credential isolation** — by default, qBittorrent credentials exist only on the server and are never sent to the browser. The opt-in `ENABLE_BROWSER_AUTH` feature is the one documented exception
+- **Credential isolation** — by default, qBittorrent credentials exist only on the server and are never sent to the browser or written to the log. The opt-in `ENABLE_BROWSER_AUTH` feature is the one documented exception
 - **Non-root container** — runs as `appuser` with no login shell
 - **Auto-generated secrets** — `SECRET_KEY` created and persisted on first run if not provided
 

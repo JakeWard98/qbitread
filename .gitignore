@@ -23,6 +23,12 @@ data/
 *.db
 *.sqlite
 *.sqlite3
+# SQLite journal / WAL sidecars hold DB pages (bcrypt hashes) too
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-journal
+*.sqlite3-journal
 
 # Logs
 *.log

@@ -1,15 +1,27 @@
 import asyncio
 import logging
 import time
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
 
+def _redact_userinfo(url: str) -> str:
+    """`url` with any user:password@ part masked, for logging. httpx sends a
+    QBIT_HOST userinfo as Basic auth (e.g. to a proxy in front of qBit), so
+    it is a credential and must not reach the log."""
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc="***@" + parts.netloc.rpartition("@")[2]))
+
+
 class QBitClient:
     def __init__(self, host: str, username: str, password: str):
         self._host = host.rstrip("/")
+        self.display_host = _redact_userinfo(self._host)
         self._username = username
         self._password = password
         self._client = httpx.AsyncClient(base_url=self._host, timeout=10.0)
@@ -125,7 +137,10 @@ class QBitClient:
             await self._login()
             resp = await self._client.get(path, params=params)
 
-        resp.raise_for_status()
+        # Not raise_for_status(): its message embeds the full request URL,
+        # QBIT_HOST userinfo included, and callers log it.
+        if not resp.is_success:
+            raise ConnectionError(f"qBittorrent returned HTTP {resp.status_code} for {path}")
         content_type = resp.headers.get("content-type", "")
         if "application/json" not in content_type:
             raise ConnectionError(
