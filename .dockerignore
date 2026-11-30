@@ -59,6 +59,11 @@ data/
 *.db
 *.sqlite
 *.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-journal
+*.sqlite3-journal
 *.log
 
 # IDE & OS

@@ -96,6 +96,7 @@ Browser  -->  FastAPI (auth + proxy)  -->  qBittorrent API
 
 - qBittorrent credentials (`QBIT_HOST`, `QBIT_USERNAME`, `QBIT_PASSWORD`) exist **only** on the backend. They must **never** appear in API responses, HTML templates, JavaScript, or any data sent to the browser.
 - The sole documented exception is the opt-in `ENABLE_BROWSER_AUTH=true` feature: when explicitly enabled by the operator, `/api/qbit/browser-auth-creds` returns qBit credentials to an admin browser so the admin can POST a login to qBit from their own IP (used for IP-ban recovery). The endpoint returns 404 when the flag is false and the admin UI hides the form. Any future change here must keep this flag-gated invariant.
+- qBit credentials are never logged either. `QBIT_HOST` may carry a `user:password@` (httpx sends it as Basic auth), so log `QBitClient.display_host`, never `settings.QBIT_HOST`. Never log an httpx request URL or a `raise_for_status()` message (both embed that userinfo); the `httpx` logger is held at WARNING in `app/main.py` for the same reason.
 - The `SECRET_KEY` is auto-generated and persisted to `/app/data/.secret_key` with `0o600` permissions. It must never be logged or exposed. If the key cannot be persisted (e.g. volume permission error) the app fails fast on startup rather than silently using an ephemeral key that would invalidate every existing JWT.
 
 ### Authentication & Session Security
@@ -103,6 +104,7 @@ Browser  -->  FastAPI (auth + proxy)  -->  qBittorrent API
 - JWT tokens are stored in **HTTP-only, SameSite=Strict** cookies. Never move tokens to localStorage, sessionStorage, or response bodies.
 - When `SECURE_COOKIES=true`, cookies get the Secure flag (required behind HTTPS reverse proxy).
 - JWT expiry is 12 hours by default (`JWT_EXPIRY_MINUTES=720`).
+- `JWT_ALGORITHM` is limited to `HS256` / `HS384` / `HS512` (a `Literal` in `app/config.py`, so anything else stops startup). `SECRET_KEY` is a shared secret; never allow an asymmetric algorithm or `none`.
 - Each user has a random `token_version` that is embedded in their JWT (`ver`) and checked on every request. It is regenerated on password change, revoking existing sessions, and is unique per account, so a re-created username never revives an old token.
 - Every JWT carries a random `jti`. Logout records it in the `revoked_tokens` table (rows are purged once the token would have expired), so a copied cookie stops working at logout while the account's other sessions stay signed in. Tokens without a `jti` are rejected. Both the API dependency and the page routes validate through `user_from_token()` in `app/auth/dependencies.py`; do not add a second validation path.
 - bcrypt runs in a worker thread (`run_in_threadpool`), never on the event loop (the startup bootstrap included). Passwords are capped at 72 bytes (bcrypt's limit).

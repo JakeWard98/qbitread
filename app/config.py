@@ -3,7 +3,7 @@ import json
 import logging
 import os
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -33,7 +33,9 @@ class Settings(BaseSettings):
 
     # App security
     SECRET_KEY: str = ""
-    JWT_ALGORITHM: str = "HS256"
+    # HMAC only: SECRET_KEY is a shared secret, and PyJWT's key-confusion
+    # advisories need an asymmetric (or "none") algorithm in the allow-list.
+    JWT_ALGORITHM: Literal["HS256", "HS384", "HS512"] = "HS256"
     JWT_EXPIRY_MINUTES: int = 720  # 12 hours
 
     # Database

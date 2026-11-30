@@ -34,6 +34,9 @@ single qBittorrent instance behind a trusted reverse proxy.
   stay on the server — the browser never sees them. The one exception is the
   opt-in `ENABLE_BROWSER_AUTH` feature (default off); when enabled, the admin
   panel exposes the creds to the admin browser for IP-ban recovery.
+- **Credentials in the log.** A `user:password@` in `QBIT_HOST` (sent as
+  HTTP Basic auth) is masked in the startup line. Upstream errors are
+  logged without the URL, and httpx's per-request log lines are off.
 - **Session hijacking.** JWTs live in `HttpOnly; SameSite=Strict` cookies. The
   `Secure` flag is applied when `SECURE_COOKIES=true` (i.e. behind HTTPS).
 - **CSRF.** Double-submit cookie pattern on every mutating endpoint

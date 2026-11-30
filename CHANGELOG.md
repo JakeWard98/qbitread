@@ -8,6 +8,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-11-30 security audit — 1 Low and 1 Info code fix, `uvicorn`
+  0.55.0.**
+  Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs
+  are not exposed to the audit environment, so the check was manual:
+  - `pip-audit` on `requirements.txt` and on the resolved 21-package tree,
+    before and after: 0 findings.
+  - The OSV PyPI database (snapshot of 2026-11-29), matched against every
+    resolved version and against the newer releases weighed below: no
+    advisory affects any of them. No advisory for any of the 21 packages
+    was published or changed since the 2026-11-23 audit.
+  - The OSV GitHub Actions database for the six workflow actions: no
+    advisory.
+  - The `python:3.12-slim` base image: still CPython 3.12.16 (tag rebuilt
+    2026-11-28). The tag floats, so a release build picks it up.
+  - A code review of the backend and frontend. Each finding below was
+    reproduced against a running instance with a stub qBittorrent, before
+    and after the fix.
+
+  No CVE above 7.5, and nothing Critical, High or Moderate.
+  - **Low: a `user:password@` in `QBIT_HOST` was written to the log.**
+    - httpx sends a `QBIT_HOST` userinfo as HTTP Basic auth, so it works
+      for a qBit behind an authenticating proxy, and it is a credential.
+    - It reached the log three ways: the startup `qBit target:` line,
+      httpx's own `HTTP Request: GET <url>` INFO line on every upstream
+      call (every dashboard poll), and the `raise_for_status()` message
+      logged on every upstream HTTP error.
+    - Reproduced with `QBIT_HOST=http://bob:<pw>@…` and an upstream that
+      returns 500: 6 copies of the password in the log after one login
+      and two dashboard requests.
+    - The fix: the startup line logs `QBitClient.display_host`
+      (userinfo masked as `***@`); upstream errors are raised as
+      `qBittorrent returned HTTP <status> for <path>`; and the `httpx`
+      logger is held at WARNING, which also drops one INFO line per
+      upstream request. Same test: 0 copies, on the error path and the
+      healthy path, and the admin "Retry Login" button still works.
+    - Logs only: the password never reached the browser, and the 502
+      body stayed generic.
+  - **Info: `JWT_ALGORITHM` accepted any string.**
+    - The PyJWT advisory reachability notes in `requirements.txt` rely on a
+      single symmetric algorithm. Nothing enforced that, and `none` or
+      `RS256` made every login 500 (`InvalidKeyError`) instead of failing
+      at startup.
+    - Now a `Literal["HS256", "HS384", "HS512"]`. Anything else stops
+      startup with a config error that does not echo any env value.
+      Documented in the README.
+  - **`uvicorn` 0.54.0 → 0.55.0** (2026-11-28, no advisory).
+    - 0.54.0 wrote a raw `"` from the query string into the access-log
+      request line, so a client could break the line's quoting for log
+      parsers. Reproduced: `GET /login?x"-200-OK"injected` was logged
+      as-is. 0.55.0 logs `%22`.
+    - Its other changes don't touch qbitread's h11 path: the WebSocket
+      upgrade ordering fix, httptools OWS trimming, and zttp target
+      checks. It also drops Python 3.10; the image runs 3.12.
+    - Same 21-package resolve otherwise. A 26-check smoke run passed on
+      0.55.0, covering headers/CSP, CSRF, both 413 paths, role checks,
+      ratio withheld from `user`, browser-auth 404, logout revocation and
+      the login limit.
+  - **Reviewed, no change:**
+    - `httpx` stays at 0.28.1. 0.29.0 (2026-11-26) only drops Python 3.10
+      and exports `FunctionAuth`; the source diff is otherwise message
+      typo fixes. A hold comment is now in `requirements.txt`.
+    - `fastapi` stays at 0.141.1, and 0.165.0 is still the latest.
+      `PyJWT` 2.15.1 stays deliberately untaken.
+    - Every other resolved package has had no release since the last
+      audit. `certifi` 2026.11.20 was already resolved.
+  - **Reviewed, clean:** auth and revocation (role checks read the DB
+    role, not the JWT claim), CSRF, the body limit, headers and CSP, the
+    rate limiter, the shared-body send path, browser-auth gating, SQL,
+    `innerHTML` sinks (every qBit-supplied string goes through
+    `escHtml()`), the Dockerfile, the compose files and the workflow.
+  - **Docs and housekeeping:**
+    - README documents `JWT_ALGORITHM` and the `QBIT_HOST` userinfo.
+    - SECURITY.md and CLAUDE.md describe the log rule and the algorithm
+      allow-list.
+    - `.gitignore` / `.dockerignore` now ignore SQLite journal and WAL
+      sidecars (`*.db-journal`, `*.db-wal`, `*.db-shm`), which hold DB
+      pages, bcrypt hashes included.
+  - **Release note:** v1.7.6 (2026-10-31) predates this and the four
+    previous audits' fixes. Publish a release to ship them in the image.
+
 - **2026-11-23 security audit — 2 Low and 1 Info code fixes, no
   dependency changes.**
   Scheduled weekly audit. GitHub's Dependabot alert API is not exposed to

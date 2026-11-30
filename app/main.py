@@ -20,6 +20,9 @@ from app.qbit.client import QBitClient
 from app.qbit.router import router as qbit_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+# httpx logs every request's full URL at INFO, QBIT_HOST userinfo included
+# (see QBitClient.display_host), on every dashboard poll.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
@@ -33,7 +36,7 @@ async def lifespan(app: FastAPI):
         username=settings.QBIT_USERNAME,
         password=settings.QBIT_PASSWORD,
     )
-    logger.info("qBitRead started — qBit target: %s", settings.QBIT_HOST)
+    logger.info("qBitRead started — qBit target: %s", app.state.qbit_client.display_host)
     try:
         await app.state.qbit_client._login()
         logger.info("Initial qBittorrent login successful")
