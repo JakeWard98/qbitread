@@ -1,12 +1,13 @@
-# Held at 0.141.1: 0.142.0..0.165.0 carry no security fixes, and 0.142.0+
+# Held at 0.141.1: 0.142.0..0.165.2 carry no security fixes, and 0.142.0+
 # adds a hard opentelemetry-api dependency (see CHANGELOG, 2026-10-28 audit).
 # 0.164.0/0.165.0 add opt-in request-body and form-parsing limits; qbitread
 # already caps bodies at 64 KiB (BodySizeLimitMiddleware) and parses no forms.
+# 0.165.1/0.165.2 (2026-12-03/05) only change OpenAPI file-upload schemas.
 fastapi==0.141.1
 # Security floor 1.3.1 — closes the 2026-05/06 Starlette advisories:
 #   GHSA-86qp-5c8j-p5mr / CVE-2026-48710 — Host header poisons request.url.path (Moderate; fixed 1.0.1)
-#   GHSA-wqp7-x3pw-xc5r — StaticFiles UNC-path SSRF / NTLM theft on Windows (High; fixed 1.1.0)
-#   GHSA-x746-7m8f-x49c — HTTPEndpoint method dispatched via getattr (Moderate; fixed 1.1.0)
+#   GHSA-wqp7-x3pw-xc5r / CVE-2026-48818 — StaticFiles UNC-path SSRF / NTLM theft on Windows (High; fixed 1.1.0)
+#   GHSA-x746-7m8f-x49c / CVE-2026-48817 — HTTPEndpoint method dispatched via getattr (Moderate; fixed 1.1.0)
 #   GHSA-jp82-jpqv-5vv3 / CVE-2026-54282 — unvalidated path poisons request.url.hostname (Low, CVSS 3.7; fixed 1.3.0)
 #   GHSA-82w8-qh3p-5jfq / CVE-2026-54283 — request.form() urlencoded DoS (High, CVSS 7.5; fixed 1.3.1)
 # Also covers CVE-2025-62727 (FileResponse Range-header DoS) and CVE-2025-54121.
@@ -48,10 +49,10 @@ anyio>=4.14.2
 idna>=3.15
 # Security floor 2026.10.19 — certifi is httpx's default CA bundle (unpinned
 # transitive dep, so without a floor a stale resolver or cached layer can
-# regress). Closes GHSA-6q48-6c7w-9gw2 (Critical, CVSS 9.1): the bundled
-# emSign ECC Root CA - G3 chains to eight eMudhra intermediates whose private
-# keys were compromised, enabling any-hostname TLS interception of an
-# https:// QBIT_HOST (and the qBit login it carries). 2026.10.18 dropped all
+# regress). Closes GHSA-6q48-6c7w-9gw2 / CVE-2026-144304 (Critical, CVSS 9.1):
+# the bundled emSign ECC Root CA - G3 chains to eight eMudhra intermediates
+# whose private keys were compromised, enabling any-hostname TLS interception
+# of an https:// QBIT_HOST (and the qBit login it carries). 2026.10.18 dropped all
 # emSign roots; 2026.10.19 restored the unaffected ones.
 # Floor raised to 2026.10.23 (2026-11-02 audit, hardening): that release
 # also drops "emSign Root CA - C1" and "emSign ECC Root CA - C3", the last
@@ -113,14 +114,19 @@ PyJWT==2.15.0
 # unchanged.
 bcrypt==5.1.0
 aiosqlite==0.22.1
-# 2.14.2+ closes GHSA-4xgf-cpjx-pc3j — NestedSecretsSettingsSource symlink-follow
-# bypass of secrets_dir_max_size (Moderate, CVSS 5.3). Not reachable: app/config.py
+# 2.14.2+ closes GHSA-4xgf-cpjx-pc3j / CVE-2026-58203 — NestedSecretsSettingsSource
+# symlink-follow bypass of secrets_dir_max_size (Moderate, CVSS 5.3). Not reachable: app/config.py
 # uses BaseSettings + env_file only, never the nested-secrets source.
 # 2.16.3 (2026-11-13) also stops the plain SecretsSettingsSource following
 # symlinks out of secrets_dir (the same flaw; no advisory ID assigned). Not
 # reachable: qbitread sets no secrets_dir. Bumped defensively, 2026-11-16 audit.
+# 2.16.4 (2026-12-03) reads secret files through a symlink-free open beneath
+# secrets_dir (closing a swap-after-check race), enforces secrets_dir_max_size
+# on the bytes read, and stops a CLI value injecting sibling JSON keys. No
+# advisory ID assigned. Not reachable: qbitread sets no secrets_dir and uses no
+# CLI source. Bumped defensively, 2026-12-07 audit.
 # 2.16.0+ also requires python-dotenv>=1.2.2, closing CVE-2026-28684 /
 # GHSA-mf9w-mj56-hr94 (set_key()/unset_key() symlink-follow file overwrite;
 # Moderate, CVSS 6.6) for every resolve. Not reachable: qbitread only reads
 # .env through pydantic-settings and never writes it.
-pydantic-settings==2.16.3
+pydantic-settings==2.16.4

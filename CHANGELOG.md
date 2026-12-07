@@ -8,6 +8,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-07 security audit — scan results, code review,
+  `pydantic-settings` 2.16.4, housekeeping.**
+  Scheduled weekly audit. GitHub's Dependabot, code-scanning and
+  secret-scanning alert APIs are not exposed to the audit environment (403).
+  CodeQL's last runs on `main` (2026-12-05) all passed. The manual check:
+  - `pip-audit` on `requirements.txt`, before and after: 0 findings.
+  - The OSV PyPI database (snapshot of 2026-12-06), matched against every
+    resolved version and the newer releases weighed below: no advisory
+    affects any of them. The only change since 2026-11-30 is that
+    GHSA-6q48-6c7w-9gw2 (certifi) was assigned CVE-2026-144304; the
+    existing floor already closes it.
+  - **New this week:** the Rust lockfiles of the compiled wheels, matched
+    against the OSV crates.io database. This found the PyO3 0.26.0 inside
+    `bcrypt` 5.0.0 (fixed in #87, entry below). `pydantic-core` 2.50.5
+    bundles `url` 2.5.8, affected by RUSTSEC-2026-0592 / GHSA-hrj5-67jp-wqp9
+    (stack overflow in `Url::origin()` on deeply nested `blob:` URLs; no
+    severity assigned). Not reachable: pydantic-core never calls
+    `Url::origin()`, and qbitread declares no URL fields. No pydantic-core
+    release ships `url` 2.5.9 yet.
+  - **New this week:** the image's `dpkg` list, matched against the OSV
+    Debian 13 database. This found OpenSSL 3.5.9 and two other stale
+    packages (fixed in #88, entry below).
+  - The OSV GitHub Actions database for the six workflow actions: no
+    advisory. Every SHA pin still matches its tag, and all are the latest
+    tags except `actions/checkout`, which stays on v6.1.0 as before.
+  - The `python:3.12-slim` base image: CPython 3.12.16 on Debian 13.8,
+    tag rebuilt 2026-11-28.
+  - An independent code review of the backend, frontend, Dockerfile,
+    compose files and workflow (results below).
+  - **`pydantic-settings` 2.16.3 → 2.16.4** (2026-12-03, no advisory).
+    Secret files are now opened component by component beneath
+    `secrets_dir` without following links, which closes a swap-after-check
+    race. `secrets_dir_max_size` is enforced on the bytes actually read,
+    and a CLI value can no longer inject sibling JSON keys. Not reachable:
+    qbitread sets no `secrets_dir` and uses no CLI source. Bumped
+    defensively, as with 2.16.3. Config loading behaves the same: CSV and
+    JSON `TRUSTED_PROXIES`, the host-name and `JWT_ALGORITHM` errors (no
+    env value echoed), and `.env` loading.
+  - **Reviewed, no change:**
+    - `fastapi` stays at 0.141.1. 0.165.1 and 0.165.2 (2026-12-03/05)
+      only change OpenAPI schemas for file uploads.
+    - `idna` 3.21 (2026-12-04) is resolved under the existing floor. It
+      adds a fast path for plain LDH labels and clearer type errors, with
+      no advisory.
+    - `httpx` 0.29.0 and `PyJWT` 2.15.1 stay untaken, as before.
+    - The resolved tree is still 21 packages. Only `bcrypt` and
+      `pydantic-settings` changed.
+  - **Docs and housekeeping:**
+    - `requirements.txt`: added the CVE IDs assigned since each advisory
+      was recorded (CVE-2026-144304 certifi, CVE-2026-48817 /
+      CVE-2026-48818 starlette, CVE-2026-58203 pydantic-settings), and
+      brought the `fastapi` hold note up to 0.165.2.
+    - `.gitignore` / `.dockerignore` now ignore TLS private keys and
+      keystores (`*.pem`, `*.key`, `*.p12`, `*.pfx`), for example a
+      reverse proxy's, kept next to the compose file.
+    - The 2026-11-23 and 2026-11-30 entries' release notes now say their
+      fixes shipped in v1.7.7.
+  - **Release note:** v1.7.7 (2026-11-30) predates #87, #88 and this entry.
+    Publish a release to ship them in the image.
+
 - **2026-12-07 security audit — the image now applies Debian security
   updates at build time (OpenSSL 3.5.9 → 3.5.10, CVSS up to 8.1).**
   - The `python:3.12-slim` tag (Debian 13.8, last rebuilt 2026-11-28) still
@@ -144,8 +204,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `.gitignore` / `.dockerignore` now ignore SQLite journal and WAL
       sidecars (`*.db-journal`, `*.db-wal`, `*.db-shm`), which hold DB
       pages, bcrypt hashes included.
-  - **Release note:** v1.7.6 (2026-10-31) predates this and the four
-    previous audits' fixes. Publish a release to ship them in the image.
+  - **Release note:** shipped in v1.7.7 (2026-11-30), together with the
+    four previous audits' fixes.
 
 - **2026-11-23 security audit — 2 Low and 1 Info code fixes, no
   dependency changes.**
@@ -253,9 +313,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - The `fastapi` hold comment in `requirements.txt` now covers 0.165.0.
     - `.gitignore` / `.dockerignore` now ignore editor swap files and
       Claude Code local settings.
-  - **Release note:** v1.7.6 (2026-10-31) predates this fix and the
-    2026-11-02, 2026-11-09 and 2026-11-16 audit fixes. Publish a release
-    to ship them in the image.
+  - **Release note:** shipped in v1.7.7 (2026-11-30), together with the
+    2026-11-02, 2026-11-09 and 2026-11-16 audit fixes.
 
 - **2026-11-16 security audit — code-review fixes (1 Low, 3 Info),
   `pydantic-settings` 2.16.3 and a release-workflow action bump.**

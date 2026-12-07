@@ -16,6 +16,13 @@ ENV/
 !.env.example
 .envrc
 
+# TLS private keys / keystores (e.g. for a reverse proxy kept beside the
+# compose file)
+*.pem
+*.key
+*.p12
+*.pfx
+
 # App data (SQLite DB, secret key)
 data/
 .secret_key
