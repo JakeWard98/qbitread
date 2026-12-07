@@ -8,6 +8,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-07 security audit — `bcrypt` 5.0.0 → 5.1.0 (High, CVSS 8.7, in
+  a bundled Rust crate).**
+  - The `bcrypt` 5.0.0 wheels statically link PyO3 0.26.0 (confirmed from the
+    crate paths in the installed `_bcrypt.abi3.so`). PyO3 below 0.29.0 is
+    affected by GHSA-36hh-v3qg-5jq4 / RUSTSEC-2026-0176 (out-of-bounds read
+    in the `PyList` / `PyTuple` iterators' `nth()` / `nth_back()`; High,
+    CVSS 4.0 8.7) and GHSA-chgr-c6px-7xpp / RUSTSEC-2026-0177
+    (`PyCFunction::new_closure` without a `Sync` bound; Moderate, 6.3).
+  - `pip-audit` and the OSV PyPI database do not report these: they are
+    filed against the Rust crate. This audit is the first to match the Rust
+    lockfiles of qbitread's compiled wheels (bcrypt, pydantic-core) against
+    the OSV crates.io database.
+  - Not reachable: bcrypt's extension takes bytes arguments only, and
+    iterates no list or tuple and creates no closure. Patched anyway, as
+    the score is above 7.5 and the code ships in the image.
+  - 5.1.0's `manylinux_2_34` wheels (amd64 and arm64, the ones
+    `python:3.12-slim` installs) embed PyO3 0.30.1. Its only code change is
+    stricter salt parsing. A hash made by 5.0.0 verifies under 5.1.0, the
+    72-byte limit is unchanged, and the app smoke test passed (login,
+    CSRF, role checks, ratio withheld from `user`, logout revocation,
+    login limit, no qBit password in the log).
+  - 5.1.0's lockfile adds ctutils 0.4.2 (RUSTSEC-2026-0385, non-constant-time
+    mask generation, no severity assigned). It is reached only through
+    `digest` in `bcrypt.kdf()`, which qbitread never calls; `hashpw` /
+    `checkpw` use blowfish and `subtle`.
+
 - **2026-11-30 security audit — 1 Low and 1 Info code fix, `uvicorn`
   0.55.0.**
   Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs
