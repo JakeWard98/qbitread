@@ -26,7 +26,17 @@ class QBitClient:
         self.display_host = _redact_userinfo(self._host)
         self._username = username
         self._password = password
-        self._client = httpx.AsyncClient(base_url=self._host, timeout=10.0)
+        try:
+            self._client = httpx.AsyncClient(base_url=self._host, timeout=10.0)
+        except httpx.InvalidURL:
+            # httpx quotes the part it could not parse, which for an unencoded
+            # / ? # in the password is the start of the password, and
+            # display_host cannot mask a userinfo it cannot find. Fail
+            # without the value, and without chaining the original error.
+            raise ValueError(
+                "QBIT_HOST is not a valid URL (value not shown: it may contain a "
+                "password). Percent-encode any / ? # @ in a user:password@ part."
+            ) from None
         self._authenticated = False
         self._login_cooldown = 0
         self._last_login_failure = 0.0

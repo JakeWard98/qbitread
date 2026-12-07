@@ -8,6 +8,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-07 security audit — 1 Low and 2 Info code fixes,
+  `pydantic-settings` 2.16.4, housekeeping.**
+  Scheduled weekly audit. GitHub's Dependabot, code-scanning and
+  secret-scanning alert APIs are not exposed to the audit environment (403).
+  CodeQL's last runs on `main` (2026-12-05) all passed. The manual check:
+  - `pip-audit` on `requirements.txt`, before and after: 0 findings.
+  - The OSV PyPI database (snapshot of 2026-12-06), matched against every
+    resolved version and the newer releases weighed below: no advisory
+    affects any of them. The only change since 2026-11-30 is that
+    GHSA-6q48-6c7w-9gw2 (certifi) was assigned CVE-2026-144304; the
+    existing floor already closes it.
+  - **New this week:** the Rust lockfiles of the compiled wheels, matched
+    against the OSV crates.io database. This found the PyO3 0.26.0 inside
+    `bcrypt` 5.0.0 (fixed in #87, entry below). `pydantic-core` 2.50.5
+    bundles `url` 2.5.8, affected by RUSTSEC-2026-0592 / GHSA-hrj5-67jp-wqp9
+    (stack overflow in `Url::origin()` on deeply nested `blob:` URLs; no
+    severity assigned). Not reachable: pydantic-core never calls
+    `Url::origin()`, and qbitread declares no URL fields. No pydantic-core
+    release ships `url` 2.5.9 yet.
+  - **New this week:** the image's `dpkg` list, matched against the OSV
+    Debian 13 database. This found OpenSSL 3.5.9 and two other stale
+    packages (fixed in #88, entry below).
+  - The OSV GitHub Actions database for the six workflow actions: no
+    advisory. Every SHA pin still matches its tag, and all are the latest
+    tags except `actions/checkout`, which stays on v6.1.0 as before.
+  - The `python:3.12-slim` base image: CPython 3.12.16 on Debian 13.8,
+    tag rebuilt 2026-11-28.
+  - An independent code review of the backend, frontend, Dockerfile,
+    compose files and workflow. Each finding below was reproduced against a
+    running instance with a stub qBittorrent serving 40k torrents (an
+    11 MB `/api/torrents` body), before and after the fix.
+
+  Apart from the two image fixes (#87, #88), nothing is Critical, High or
+  Moderate.
+  - **Low: one account could still pile up stuck connections on
+    `/api/torrents` (the 2026-11-23 fix was incomplete).**
+    - After the 60 s send deadline, the send keeps its slot until the client
+      disconnects, by reading `receive()` until `http.disconnect`. That
+      `receive` passes through `BodySizeLimitMiddleware`, which raises a 413
+      once a chunked request body passes 64 KiB. A GET sent with
+      `Transfer-Encoding: chunked` has no `Content-Length`, so the
+      up-front check misses it, and nothing reads that body before the wait
+      loop does.
+    - So a `user` account that sent each `GET /api/torrents` with a 70 KB
+      chunked body and never read the response got its slot back at every
+      deadline, while the `BaseHTTPMiddleware` layers kept the connection
+      open. That is 4 more stuck sockets (and their queued chunks) per
+      minute without limit, plus an "Exception in ASGI application"
+      traceback each.
+    - Reproduced with the deadline shortened to 3 s: 200 again after each
+      deadline, with server fds at 13 → 17 → 21 over 3 rounds. A plain GET
+      got 429, as designed.
+    - The fix: only `http.disconnect` ends the wait, and an exception from
+      `receive()` is swallowed. Each call consumes a real message, so the
+      loop cannot spin. Same test: 429 after every deadline over 4 rounds,
+      fds flat at 17, no tracebacks, about 1 CPU tick in 3 s during the
+      wait, and 200 again as soon as the client closes its sockets.
+    - Reachable on a directly published port. nginx's default request
+      buffering turns the chunked body into a `Content-Length` one, which
+      gets an immediate 413.
+  - **Info: a badly encoded `QBIT_HOST` password reached the startup log.**
+    - An unencoded `/`, `?` or `#` in a `user:password@` part makes httpx
+      raise `InvalidURL: Invalid port: '<start of the password>'`, and
+      uvicorn logs that traceback. `display_host` cannot mask a userinfo
+      it cannot find. Reproduced: 2 copies of the password prefix in the
+      log.
+    - `QBitClient` now re-raises it as a generic `ValueError` that names no
+      value, without chaining. Same test: 0 copies. The app still refuses
+      to start, and a valid `QBIT_HOST` is unaffected.
+  - **Info: the release workflow ran floating helper images.**
+    `setup-qemu-action` defaults to `docker.io/tonistiigi/binfmt:latest`,
+    which runs privileged on the runner and installs the emulator for every
+    arm64 build step. buildx defaults to `moby/buildkit:buildx-stable-1`,
+    which runs every build step and pushes with the GHCR token. Both are now
+    pinned by digest, like the actions: binfmt `qemu-v10.2.3` (today's
+    `:latest`) and BuildKit `v0.35.1` (today's `buildx-stable-1`, no OSV
+    advisory). Both references were pulled by digest, and a buildx builder
+    bootstrapped with the pinned BuildKit image.
+  - **Reviewed, clean:** CSRF and rate-limit path matching (absolute-form
+    targets, `//`, `/./`, `..`, percent-encoding, trailing slashes and a
+    lowercase method all give 403, 404 or 405), static-file traversal,
+    roles (read from the DB), `jti` / `token_version` revocation, the
+    algorithm allow-list, cookie flags, setup-race atomicity, login timing,
+    SQL parameterisation, `escHtml()` on every qBit-supplied string, and the
+    Dockerfile and compose hardening.
+  - **`pydantic-settings` 2.16.3 → 2.16.4** (2026-12-03, no advisory).
+    Secret files are now opened component by component beneath
+    `secrets_dir` without following links, which closes a swap-after-check
+    race. `secrets_dir_max_size` is enforced on the bytes actually read,
+    and a CLI value can no longer inject sibling JSON keys. Not reachable:
+    qbitread sets no `secrets_dir` and uses no CLI source. Bumped
+    defensively, as with 2.16.3. Config loading behaves the same: CSV and
+    JSON `TRUSTED_PROXIES`, the host-name and `JWT_ALGORITHM` errors (no
+    env value echoed), and `.env` loading.
+  - **Reviewed, no change:**
+    - `fastapi` stays at 0.141.1. 0.165.1 and 0.165.2 (2026-12-03/05)
+      only change OpenAPI schemas for file uploads.
+    - `idna` 3.21 (2026-12-04) is resolved under the existing floor. It
+      adds a fast path for plain LDH labels and clearer type errors, with
+      no advisory.
+    - `httpx` 0.29.0 and `PyJWT` 2.15.1 stay untaken, as before.
+    - The resolved tree is still 21 packages. Only `bcrypt` and
+      `pydantic-settings` changed.
+  - **Docs and housekeeping:**
+    - `requirements.txt`: added the CVE IDs assigned since each advisory
+      was recorded (CVE-2026-144304 certifi, CVE-2026-48817 /
+      CVE-2026-48818 starlette, CVE-2026-58203 pydantic-settings), and
+      brought the `fastapi` hold note up to 0.165.2.
+    - `.gitignore` / `.dockerignore` now ignore TLS private keys and
+      keystores (`*.pem`, `*.key`, `*.p12`, `*.pfx`), for example a
+      reverse proxy's, kept next to the compose file.
+    - The 2026-11-23 and 2026-11-30 entries' release notes now say their
+      fixes shipped in v1.7.7.
+  - **Release note:** v1.7.7 (2026-11-30) predates #87, #88 and this entry.
+    Publish a release to ship them in the image.
+
 - **2026-12-07 security audit — the image now applies Debian security
   updates at build time (OpenSSL 3.5.9 → 3.5.10, CVSS up to 8.1).**
   - The `python:3.12-slim` tag (Debian 13.8, last rebuilt 2026-11-28) still
@@ -144,8 +260,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `.gitignore` / `.dockerignore` now ignore SQLite journal and WAL
       sidecars (`*.db-journal`, `*.db-wal`, `*.db-shm`), which hold DB
       pages, bcrypt hashes included.
-  - **Release note:** v1.7.6 (2026-10-31) predates this and the four
-    previous audits' fixes. Publish a release to ship them in the image.
+  - **Release note:** shipped in v1.7.7 (2026-11-30), together with the
+    four previous audits' fixes.
 
 - **2026-11-23 security audit — 2 Low and 1 Info code fixes, no
   dependency changes.**
@@ -253,9 +369,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - The `fastapi` hold comment in `requirements.txt` now covers 0.165.0.
     - `.gitignore` / `.dockerignore` now ignore editor swap files and
       Claude Code local settings.
-  - **Release note:** v1.7.6 (2026-10-31) predates this fix and the
-    2026-11-02, 2026-11-09 and 2026-11-16 audit fixes. Publish a release
-    to ship them in the image.
+  - **Release note:** shipped in v1.7.7 (2026-11-30), together with the
+    2026-11-02, 2026-11-09 and 2026-11-16 audit fixes.
 
 - **2026-11-16 security audit — code-review fixes (1 Low, 3 Info),
   `pydantic-settings` 2.16.3 and a release-workflow action bump.**

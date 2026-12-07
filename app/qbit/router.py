@@ -110,8 +110,17 @@ class _SharedBodyResponse(Response):
                 # stays alive until the client goes away.
                 self.body = b""
                 view = None
-                while (await receive())["type"] != "http.disconnect":
-                    pass
+                # Only a disconnect may end this wait. receive() can raise
+                # first, e.g. BodySizeLimitMiddleware's 413 for a chunked
+                # body over 64 KiB that nothing read before now. Letting that
+                # out would free the slot while the connection stays stuck.
+                # Each call consumes a message, so this cannot spin.
+                while True:
+                    try:
+                        if (await receive())["type"] == "http.disconnect":
+                            break
+                    except Exception:
+                        continue
         finally:
             if capped:
                 _active_sends[uid] -= 1
