@@ -81,6 +81,11 @@ jobs:
       # the GHA cache backend cannot handle concurrent writes from multiple
       # platforms. The registry backend stores cache manifests in GHCR alongside
       # the image and handles this correctly.
+      # no-cache-filters: the Dockerfile's `runtime` stage runs
+      # `apt-get upgrade` for Debian security fixes, which a cached layer from
+      # an earlier release would skip. That stage only copies the prebuilt
+      # venv and app files, so rebuilding it every time is cheap; the builder
+      # stage (pip install) still comes from the cache.
       - name: Build and push Docker image
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
@@ -93,6 +98,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
           cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache,mode=max
+          no-cache-filters: runtime
 
       # ── 7. Print image digest ──────────────────────────────────────────────
       # The sha256 digest is the immutable identifier for this exact build.

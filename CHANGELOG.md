@@ -8,6 +8,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-07 security audit — the image now applies Debian security
+  updates at build time (OpenSSL 3.5.9 → 3.5.10, CVSS up to 8.1).**
+  - The `python:3.12-slim` tag (Debian 13.8, last rebuilt 2026-11-28) still
+    carries OpenSSL 3.5.9, libzstd 1.5.7+dfsg-1 and shadow 1:4.17.4-2.
+    Matching the image's `dpkg` list against the OSV Debian 13 database found
+    three DSAs it has not picked up:
+    - **DSA-6682-1** (2026-12-04), OpenSSL 3.5.10, 12 CVEs. Two score above
+      7.5: CVE-2026-95691, a use-after-free on a retransmitted QUIC CRYPTO
+      frame (CVSS 3.1 8.1), and CVE-2026-107493, a use-after-free in
+      `PEM_X509_INFO_read_bio_ex()` after a failed read into a caller's
+      existing stack (7.7). Six more score 7.5 (QUIC and CMS DoS, DANE
+      client NULL dereference, AES-GCM-SIV AAD and IV flaws).
+    - **DSA-6657-1**, libzstd: CVE-2026-124851, internal buffer disclosure
+      (3.7).
+    - **DSA-6661-1**, shadow: CVE-2026-135901, `newuidmap` / `newgidmap`
+      race (4.4).
+  - Not reachable in qbitread. Python's `ssl` module is a TLS client used
+    only for an `https://` `QBIT_HOST`: it uses no QUIC, CMS, DANE or
+    AES-(GCM-)SIV. It loads the CA bundle through OpenSSL's own file
+    loader, which never passes an existing stack (the case the PEM advisory
+    excludes). qbitread uses neither zstd nor the setuid map helpers.
+  - The fix: the runtime stage (now named `runtime`) runs `apt-get update &&
+    apt-get upgrade -y` before anything else. The release workflow sets
+    `no-cache-filters: runtime`, so the GHCR registry cache cannot replay an
+    upgrade layer from an earlier release. The builder stage (pip install)
+    is still cached.
+  - Tested locally as far as the sandbox allows: deb.debian.org is blocked
+    there, so the upgrade step ran as a no-op, and the image built and
+    served login, `/api/torrents` and `/api/transfer` as `appuser`, with
+    a read-only rootfs, `cap_drop: ALL` and `no-new-privileges`. The
+    release runner reaches the Debian mirror, as the builder stage's
+    `apt-get install` already depends on that.
+
 - **2026-12-07 security audit — `bcrypt` 5.0.0 → 5.1.0 (High, CVSS 8.7, in
   a bundled Rust crate).**
   - The `bcrypt` 5.0.0 wheels statically link PyO3 0.26.0 (confirmed from the

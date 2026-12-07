@@ -144,6 +144,7 @@ Applied via `SecurityHeadersMiddleware` in `app/middleware.py`:
 - Container runs as non-root `appuser` (no login shell). Application code is root-owned; only `/app/data` is writable by `appuser`.
 - The shipped compose files run the container with a read-only root filesystem (`tmpfs` for `/tmp`), `cap_drop: [ALL]` and `no-new-privileges`.
 - Multi-stage build minimizes attack surface.
+- The runtime stage (`AS runtime`) runs `apt-get upgrade`, so a build ships the Debian security fixes available that day even when the floating `python:3.12-slim` tag is behind. The release workflow sets `no-cache-filters: runtime` so the registry cache never replays an old upgrade layer. Keep both when editing the Dockerfile or workflow.
 - SQLite database and secret key persisted in `/app/data/` volume. The data dir is created `0700`, a new DB `0600`, and `.secret_key` is kept at `0600` (tightened at startup if looser).
 - `ADMIN_PASSWORD` bootstraps the admin only while the `users` table is empty. Once any account exists, a deleted `ADMIN_USERNAME` is not re-created.
 - Settings use `hide_input_in_errors=True`, so a config validation error never echoes env values (passwords, `SECRET_KEY`) into the log.
@@ -178,3 +179,4 @@ GitHub Actions workflow (`.github/workflows/docker-release.yml`):
 - Multi-platform builds: `linux/amd64`, `linux/arm64`
 - Pushes to GitHub Container Registry (GHCR)
 - Semantic version tags: `1.2.3`, `1.2`, `1`, `latest` (or `beta` for pre-releases)
+- Registry layer cache in GHCR; the `runtime` stage is always rebuilt (`no-cache-filters`) so its `apt-get upgrade` stays current

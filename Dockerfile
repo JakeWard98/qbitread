@@ -32,7 +32,17 @@ RUN pip install --no-cache-dir --no-compile -r requirements.txt \
     && { pip uninstall -y pip setuptools 2>/dev/null || true; }
 
 # ── Stage 2: runtime ──────────────────────────────────────────────────────
-FROM python:3.12-slim
+FROM python:3.12-slim AS runtime
+
+# Apply Debian security updates published since the python:3.12-slim tag was
+# last rebuilt. The tag can trail a DSA by days or weeks (OpenSSL 3.5.10,
+# DSA-6682-1 of 2026-12-04, was still missing from it on 2026-12-07).
+# `upgrade` installs no new packages. The release workflow sets
+# `no-cache-filters: runtime`, so a cached layer from an earlier release
+# never re-ships packages that have since been patched.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
 
