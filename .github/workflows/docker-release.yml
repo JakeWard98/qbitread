@@ -34,13 +34,23 @@ jobs:
 
       # ── 2. QEMU for cross-platform emulation ───────────────────────────────
       # Allows the amd64 runner to build ARM64 images via software emulation.
+      # The binfmt image runs privileged on the runner and installs the
+      # emulator every arm64 build step runs under, so it is pinned by digest
+      # like the actions (the action's default is the floating :latest).
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
 
       # ── 3. Docker Buildx ───────────────────────────────────────────────────
       # Required for multi-platform builds and registry-based layer caching.
+      # BuildKit runs every build step and pushes with the GHCR credentials,
+      # so its image is pinned by digest too (buildx defaults to the floating
+      # moby/buildkit:buildx-stable-1).
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          driver-opts: image=docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
 
       # ── 4. Log in to GHCR ─────────────────────────────────────────────────
       # Uses the auto-injected GITHUB_TOKEN — no manual secrets required.

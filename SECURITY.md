@@ -36,7 +36,9 @@ single qBittorrent instance behind a trusted reverse proxy.
   panel exposes the creds to the admin browser for IP-ban recovery.
 - **Credentials in the log.** A `user:password@` in `QBIT_HOST` (sent as
   HTTP Basic auth) is masked in the startup line. Upstream errors are
-  logged without the URL, and httpx's per-request log lines are off.
+  logged without the URL, and httpx's per-request log lines are off. A
+  malformed `QBIT_HOST` stops startup with an error that does not repeat
+  it.
 - **Session hijacking.** JWTs live in `HttpOnly; SameSite=Strict` cookies. The
   `Secure` flag is applied when `SECURE_COOKIES=true` (i.e. behind HTTPS).
 - **CSRF.** Double-submit cookie pattern on every mutating endpoint
@@ -74,7 +76,8 @@ single qBittorrent instance behind a trusted reverse proxy.
   body in 64 KiB chunks under uvicorn's write flow control, and lets one
   account have at most 4 multi-chunk sends in progress (more get 429). A
   send still unfinished after 60 seconds is abandoned and its body
-  released, but it keeps its slot until the client disconnects. A client
+  released, but it keeps its slot until the client disconnects, even if
+  the request carried a body the server never read. A client
   that stops reading therefore pins at most 4 of the account's rendered
   bodies, for at most a minute, and at most 4 stuck connections, each
   holding a few hundred KiB of already-queued chunks until the client goes

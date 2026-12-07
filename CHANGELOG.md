@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
-- **2026-12-07 security audit — scan results, code review,
+- **2026-12-07 security audit — 1 Low and 2 Info code fixes,
   `pydantic-settings` 2.16.4, housekeeping.**
   Scheduled weekly audit. GitHub's Dependabot, code-scanning and
   secret-scanning alert APIs are not exposed to the audit environment (403).
@@ -36,7 +36,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The `python:3.12-slim` base image: CPython 3.12.16 on Debian 13.8,
     tag rebuilt 2026-11-28.
   - An independent code review of the backend, frontend, Dockerfile,
-    compose files and workflow (results below).
+    compose files and workflow. Each finding below was reproduced against a
+    running instance with a stub qBittorrent serving 40k torrents (an
+    11 MB `/api/torrents` body), before and after the fix.
+
+  Apart from the two image fixes (#87, #88), nothing is Critical, High or
+  Moderate.
+  - **Low: one account could still pile up stuck connections on
+    `/api/torrents` (the 2026-11-23 fix was incomplete).**
+    - After the 60 s send deadline, the send keeps its slot until the client
+      disconnects, by reading `receive()` until `http.disconnect`. That
+      `receive` passes through `BodySizeLimitMiddleware`, which raises a 413
+      once a chunked request body passes 64 KiB. A GET sent with
+      `Transfer-Encoding: chunked` has no `Content-Length`, so the
+      up-front check misses it, and nothing reads that body before the wait
+      loop does.
+    - So a `user` account that sent each `GET /api/torrents` with a 70 KB
+      chunked body and never read the response got its slot back at every
+      deadline, while the `BaseHTTPMiddleware` layers kept the connection
+      open. That is 4 more stuck sockets (and their queued chunks) per
+      minute without limit, plus an "Exception in ASGI application"
+      traceback each.
+    - Reproduced with the deadline shortened to 3 s: 200 again after each
+      deadline, with server fds at 13 → 17 → 21 over 3 rounds. A plain GET
+      got 429, as designed.
+    - The fix: only `http.disconnect` ends the wait, and an exception from
+      `receive()` is swallowed. Each call consumes a real message, so the
+      loop cannot spin. Same test: 429 after every deadline over 4 rounds,
+      fds flat at 17, no tracebacks, about 1 CPU tick in 3 s during the
+      wait, and 200 again as soon as the client closes its sockets.
+    - Reachable on a directly published port. nginx's default request
+      buffering turns the chunked body into a `Content-Length` one, which
+      gets an immediate 413.
+  - **Info: a badly encoded `QBIT_HOST` password reached the startup log.**
+    - An unencoded `/`, `?` or `#` in a `user:password@` part makes httpx
+      raise `InvalidURL: Invalid port: '<start of the password>'`, and
+      uvicorn logs that traceback. `display_host` cannot mask a userinfo
+      it cannot find. Reproduced: 2 copies of the password prefix in the
+      log.
+    - `QBitClient` now re-raises it as a generic `ValueError` that names no
+      value, without chaining. Same test: 0 copies. The app still refuses
+      to start, and a valid `QBIT_HOST` is unaffected.
+  - **Info: the release workflow ran floating helper images.**
+    `setup-qemu-action` defaults to `docker.io/tonistiigi/binfmt:latest`,
+    which runs privileged on the runner and installs the emulator for every
+    arm64 build step. buildx defaults to `moby/buildkit:buildx-stable-1`,
+    which runs every build step and pushes with the GHCR token. Both are now
+    pinned by digest, like the actions: binfmt `qemu-v10.2.3` (today's
+    `:latest`) and BuildKit `v0.35.1` (today's `buildx-stable-1`, no OSV
+    advisory). Both references were pulled by digest, and a buildx builder
+    bootstrapped with the pinned BuildKit image.
+  - **Reviewed, clean:** CSRF and rate-limit path matching (absolute-form
+    targets, `//`, `/./`, `..`, percent-encoding, trailing slashes and a
+    lowercase method all give 403, 404 or 405), static-file traversal,
+    roles (read from the DB), `jti` / `token_version` revocation, the
+    algorithm allow-list, cookie flags, setup-race atomicity, login timing,
+    SQL parameterisation, `escHtml()` on every qBit-supplied string, and the
+    Dockerfile and compose hardening.
   - **`pydantic-settings` 2.16.3 → 2.16.4** (2026-12-03, no advisory).
     Secret files are now opened component by component beneath
     `secrets_dir` without following links, which closes a swap-after-check
