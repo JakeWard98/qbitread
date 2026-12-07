@@ -120,4 +120,7 @@ single qBittorrent instance behind a trusted reverse proxy.
   `X-Forwarded-For` from loopback on its own.
 - Back up the `/app/data` volume (contains `qbitread.db` and `.secret_key`)
   before upgrades.
+- Update to new releases. Each release build applies the Debian security
+  updates available that day (OpenSSL included), so an older image keeps
+  whatever OS packages were current when it was built.
 - Rotate operator passwords periodically via the admin panel.

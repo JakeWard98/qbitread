@@ -196,6 +196,7 @@ If your reverse proxy runs on a different IP from the container, set `TRUSTED_PR
 - **Security headers** — CSP, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy
 - **Credential isolation** — by default, qBittorrent credentials exist only on the server and are never sent to the browser or written to the log. The opt-in `ENABLE_BROWSER_AUTH` feature is the one documented exception
 - **Non-root container** — runs as `appuser` with no login shell
+- **Patched base image** — each release build applies the Debian security updates available that day, even when the `python:3.12-slim` tag is behind
 - **Auto-generated secrets** — `SECRET_KEY` created and persisted on first run if not provided
 
 ## Troubleshooting
