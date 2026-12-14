@@ -77,12 +77,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       accepts several malformed values without raising `InvalidURL`:
       `qbuser:pw@qbit:8080` (scheme `qbuser`), `http:/qbuser:pw@qbit`,
       `http:qbuser:pw@qbit` (no host), and any value with a leading
-      space. The startup `qBit target:` line logged these verbatim, and
-      each failed poll logged `unsupported protocol 'qbuser://'`.
+      space. Nor does it mask a password that starts with an unencoded
+      `/`, `?` or `#` (optionally after digits): httpx reads
+      `http://qbuser:/pw@qbit:8080` as host `qbuser` with the password in
+      the path, so `InvalidURL` never fires. The startup `qBit target:`
+      line logged all of these verbatim, and each failed poll logged
+      `unsupported protocol 'qbuser://'` for the first.
     - Reproduced: the password appeared in the startup log for the first
-      two forms.
+      two forms and for `http://qbuser:/pw@…`.
     - The fix: `QBitClient` strips surrounding whitespace and accepts only
-      an absolute `http`/`https` URL with a host. Anything else stops
+      an absolute `http`/`https` URL with a host, in which any `@` ends a
+      userinfo httpx parsed (so it was masked). Anything else stops
       startup with the existing generic error, which names no value and is
       not chained. Same test: 0 copies of the password for every form. A
       value with a leading space now starts and is masked. Valid URLs (an

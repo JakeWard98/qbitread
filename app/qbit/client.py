@@ -37,8 +37,17 @@ class QBitClient:
         # that form has a userinfo display_host can find and mask. httpx
         # accepts "user:pw@qbit:8080" (scheme "user") and "http:user:pw@qbit"
         # (no host) without error, and the startup line logged them verbatim.
+        # An "@" that httpx did not read as the end of a userinfo is a password
+        # whose unencoded / ? # (after an empty or numeric "port") pushed it
+        # into the path, query or fragment: "http://bob:/pw@qbit" parses as
+        # host "bob". display_host cannot mask that either.
         # Fail without the value, and without chaining the original error.
-        if url is None or url.scheme not in ("http", "https") or not url.host:
+        if (
+            url is None
+            or url.scheme not in ("http", "https")
+            or not url.host
+            or ("@" in self._host and not url.userinfo)
+        ):
             raise ValueError(
                 "QBIT_HOST must be an http:// or https:// URL with a host, e.g. "
                 "http://qbit:8080 (value not shown: it may contain a password). "
