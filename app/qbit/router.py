@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections import Counter
+from datetime import datetime
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -66,21 +67,27 @@ def _render_torrents(raw: list[dict], show_ratio: bool) -> bytes:
 # uvicorn's send until then, so the connection cannot be closed from here, and
 # freeing the slot early would let one account pile up stuck connections.
 # Memory and connections held for slow clients are then bounded per account.
+# Slots are keyed by account id *and* creation time: users.id has no
+# AUTOINCREMENT, so SQLite gives a deleted account's id to the next account
+# created, and the deleted account's stuck sends keep their slots until its
+# client disconnects. Keyed by id alone, those slots passed to the new account.
 _CHUNK = 64 * 1024
 _SEND_DEADLINE = 60.0
 _MAX_SENDS_PER_USER = 4
-_active_sends: Counter[int] = Counter()
+_active_sends: Counter[tuple[int, datetime | None]] = Counter()
 
 
 class _SharedBodyResponse(Response):
     media_type = "application/json"
 
-    def __init__(self, body: bytes, user_id: int):
+    def __init__(self, body: bytes, user: User):
         super().__init__(content=body)
-        self._user_id = user_id
+        self._user_id = user.id
+        self._slot_key = (user.id, user.created_at)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         uid = self._user_id
+        key = self._slot_key
         # A body that fits in one chunk never waits on flow control (it pins
         # no more than any other response), so only larger ones count against
         # the cap. That keeps a burst of small responses (several tabs served
@@ -88,11 +95,11 @@ class _SharedBodyResponse(Response):
         # endpoint, so every increment is paired with the decrement below.
         capped = len(self.body) > _CHUNK
         if capped:
-            if _active_sends[uid] >= _MAX_SENDS_PER_USER:
+            if _active_sends[key] >= _MAX_SENDS_PER_USER:
                 busy = JSONResponse({"detail": "Too many concurrent requests"}, status_code=429)
                 await busy(scope, receive, send)
                 return
-            _active_sends[uid] += 1
+            _active_sends[key] += 1
         view = None
         try:
             with anyio.move_on_after(_SEND_DEADLINE) as deadline:
@@ -123,9 +130,9 @@ class _SharedBodyResponse(Response):
                         continue
         finally:
             if capped:
-                _active_sends[uid] -= 1
-                if _active_sends[uid] <= 0:
-                    del _active_sends[uid]
+                _active_sends[key] -= 1
+                if _active_sends[key] <= 0:
+                    del _active_sends[key]
 
 
 @router.get("/torrents", response_model=list[TorrentInfo])
@@ -140,7 +147,7 @@ async def get_torrents(
         logger.error("Failed to fetch torrents: %s", e)
         raise HTTPException(status_code=502, detail="Failed to communicate with qBittorrent")
     body = _render_torrents(raw, show_ratio=user.role in ("admin", "monitor"))
-    return _SharedBodyResponse(body, user.id)
+    return _SharedBodyResponse(body, user)
 
 
 @router.get("/transfer", response_model=TransferInfo)

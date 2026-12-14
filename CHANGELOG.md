@@ -8,6 +8,130 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-14 security audit — 1 Low and 1 Info code fix, dependency and
+  image scan, housekeeping.**
+  Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs
+  return 403 to the audit environment and secret scanning is blocked, and
+  the repository has no security advisories. CodeQL's last runs (the
+  2026-12-12 scheduled run on `main` and #90) all passed. The manual check:
+  - `pip-audit` on `requirements.txt` and on the resolved 21-package tree
+    (Python 3.12): 0 findings.
+  - The OSV PyPI database (snapshot of 2026-12-13), matched against every
+    resolved version: no advisory. No advisory for any of the 21 packages
+    was published or changed since the 2026-12-07 audit.
+  - The Rust lockfiles of the compiled wheels (`bcrypt` 5.1.0,
+    `pydantic-core` 2.50.5; 129 crates), matched against the OSV crates.io
+    database. **New this week:** three advisories against the `serde_json`
+    1.0.151 inside `pydantic-core` (published 2026-12-06, no severity
+    assigned, fixed in 1.0.156 / 1.0.157):
+    - RUSTSEC-2026-0650: a `"$serde_json::private::RawValue"` key bypasses
+      the 128-level nesting limit (stack overflow).
+    - RUSTSEC-2026-0649: `RawValue` deserialized from a `Map` skips
+      validation.
+    - RUSTSEC-2026-0659: a non-ASCII key in a `bool`-keyed map gives a
+      non-UTF-8 error message.
+
+    None is reachable. `pydantic-core` parses JSON with `jiter`, and uses
+    `serde_json` only for its serializer formatters and to build a
+    `Number` from a Python int. It never deserializes JSON text with it.
+    It is built without the `raw_value` feature, so the `RawValue` key has
+    no special meaning there. No `pydantic-core` release ships a fixed
+    `serde_json` yet (2.50.5 is the latest). The `url` 2.5.8
+    (RUSTSEC-2026-0592) and `ctutils` 0.4.2 (RUSTSEC-2026-0385) notes from
+    2026-12-07 still stand.
+  - The base image's `dpkg` list, matched against the OSV Debian database:
+    found DSA-6693-1 (glibc), fixed in #90 (entry below).
+  - The OSV GitHub Actions database for the six workflow actions, and the
+    OSV Go database for the pinned BuildKit v0.35.1: no advisory.
+  - An independent code review of the backend, frontend, Dockerfile,
+    compose files and workflow. Each finding below was reproduced against a
+    running instance with a stub qBittorrent serving 40k torrents, before
+    and after the fix.
+
+  Apart from the glibc fix (#90), nothing is Critical, High or Moderate.
+  - **Low: a deleted account's held `/api/torrents` send slots passed to
+    the next account created.**
+    - The per-account cap of 4 multi-chunk sends was keyed by `user.id`.
+      `users.id` is `INTEGER PRIMARY KEY` without `AUTOINCREMENT`, so
+      SQLite gives a deleted account's id to the next account created.
+    - A deleted account's stuck sends keep their slots until its client
+      disconnects (by design, 2026-12-07). So when a `user` account opened 4
+      non-reading `GET /api/torrents` connections, and an admin deleted
+      it (plausibly for that reason) and created a new account, the new
+      account got 429 on every dashboard poll ("Cannot reach qBittorrent")
+      for as long as the old sockets stayed open.
+    - Reproduced: the new account got the old id and 429 three times in a
+      row while the admin got 200. It recovered only after the old
+      sockets closed.
+    - The fix: slots are keyed by `(user.id, user.created_at)`.
+      `created_at` has microsecond precision and is never reused, and a
+      password change keeps it, so an account cannot reset its own cap. No
+      schema change. Same test: the old account still got 429 on its 5th
+      request, and the new account got 200 straight away. The 2026-12-07
+      chunked-body regression test still passes (429 each round, file
+      descriptors flat, 4 "send abandoned" lines, no tracebacks).
+  - **Info: a `QBIT_HOST` without `http://` / `https://` still put its
+    password in the log (the 2026-11-30 and 2026-12-07 redaction fixes were
+    incomplete).**
+    - `display_host` masks only a `scheme://user:pw@` userinfo. httpx
+      accepts several malformed values without raising `InvalidURL`:
+      `qbuser:pw@qbit:8080` (scheme `qbuser`), `http:/qbuser:pw@qbit`,
+      `http:qbuser:pw@qbit` (no host), and any value with a leading
+      space. Nor does it mask a password that starts with an unencoded
+      `/`, `?` or `#` (optionally after digits): httpx reads
+      `http://qbuser:/pw@qbit:8080` as host `qbuser` with the password in
+      the path, so `InvalidURL` never fires. The startup `qBit target:`
+      line logged all of these verbatim, and each failed poll logged
+      `unsupported protocol 'qbuser://'` for the first.
+    - Reproduced: the password appeared in the startup log for the first
+      two forms and for `http://qbuser:/pw@…`.
+    - The fix: `QBitClient` strips surrounding whitespace and accepts only
+      an absolute `http`/`https` URL with a host, in which any `@` ends a
+      userinfo httpx parsed (so it was masked). Anything else stops
+      startup with the existing generic error, which names no value and is
+      not chained. Same test: 0 copies of the password for every form. A
+      value with a leading space now starts and is masked. Valid URLs (an
+      uppercase scheme, IPv6, a userinfo) behave as before.
+    - Needs a misconfiguration under which the app could not reach qBit
+      anyway. Log only: nothing reached the browser.
+  - **Reviewed, clean:**
+    - Roles: a `user` session got 403 on all 7 admin endpoints and a
+      redirect from `/admin`, and roles are always read from the DB.
+    - Sessions: the JWT algorithm allow-list, the required `jti`, logout
+      revocation, `token_version` rotation, and setup-race atomicity.
+    - Requests: CSRF exemptions and `_route_path`; a no-cors `text/plain`
+      POST to `/api/auth/setup` gets 422.
+    - The rate limiter's XFF walk and IPv6 /64 buckets.
+    - Data: `escHtml()` / `textContent` on every qBit-supplied string;
+      `magnet_uri` and tracker passkeys never reach the browser; SQL is
+      parameterised; static-file traversal is blocked.
+    - Headers and CSP; the Dockerfile, compose and workflow hardening.
+  - **Reviewed, no change:**
+    - `fastapi` stays at 0.141.1. 0.166.0, 0.167.0 and 0.168.0
+      (2026-12-09..11) add lifespan-scoped, `Annotated`-alias and
+      context-manager dependencies, with no security fix, and still require
+      `opentelemetry-api`.
+    - `uvicorn` stays at 0.55.0. 0.56.0 (2026-12-07) adds
+      `--limit-connection-max-age` and fixes HTTP/2 keep-alive and Unix
+      socket cleanup. qbitread serves plain HTTP/1.1 over h11 on TCP, so
+      none applies, and there is no advisory. Its source diff was reviewed.
+    - `idna` 3.22 (2026-12-10) is resolved under the existing floor. It
+      applies the Bidi rule to every label, with no advisory.
+    - `httpx` 0.29.0 and `PyJWT` 2.15.1 stay untaken, as before.
+    - Every direct dependency is still imported or run by the app.
+  - **Docs and housekeeping:**
+    - `requirements.txt`: the `fastapi` hold note now covers up to 0.168.0,
+      and a note records why `uvicorn` 0.56.0 is not taken.
+    - `.gitignore` now also ignores `docker-compose.override.yaml` and
+      `compose.override.yml` / `.yaml`, which Compose v2 reads too and
+      which usually hold real credentials. `.dockerignore` excludes the
+      same names and `docs/` (README screenshots) from the build context.
+    - README, SECURITY.md, CLAUDE.md and `.env.example` now state that
+      `QBIT_HOST` must start with `http://` or `https://`, and CLAUDE.md
+      records why the send-slot key includes `created_at`.
+  - **Release note:** v1.7.7 (2026-11-30) predates #87, #88, #90 and this
+    entry. Publish a release to ship them in the image.
+
 - **2026-12-14 security audit — glibc 2.41-12+deb13u6 (DSA-6693-1;
   CVE-2026-136270, CVSS 7.8) is now guaranteed to ship, and the image has
   no setuid binaries.**

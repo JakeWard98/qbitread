@@ -37,8 +37,8 @@ single qBittorrent instance behind a trusted reverse proxy.
 - **Credentials in the log.** A `user:password@` in `QBIT_HOST` (sent as
   HTTP Basic auth) is masked in the startup line. Upstream errors are
   logged without the URL, and httpx's per-request log lines are off. A
-  malformed `QBIT_HOST` stops startup with an error that does not repeat
-  it.
+  malformed `QBIT_HOST`, or one without `http://` or `https://`, stops
+  startup with an error that does not repeat it.
 - **Session hijacking.** JWTs live in `HttpOnly; SameSite=Strict` cookies. The
   `Secure` flag is applied when `SECURE_COOKIES=true` (i.e. behind HTTPS).
 - **CSRF.** Double-submit cookie pattern on every mutating endpoint
