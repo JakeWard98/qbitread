@@ -36,15 +36,28 @@ FROM python:3.12-slim AS runtime
 
 # Apply Debian security updates published since the python:3.12-slim tag was
 # last rebuilt. The tag can trail a DSA by days or weeks (OpenSSL 3.5.10,
-# DSA-6682-1 of 2026-12-04, was still missing from it on 2026-12-07).
+# DSA-6682-1 of 2026-12-04, was still missing from it on 2026-12-07; glibc
+# 2.41-12+deb13u6, DSA-6693-1 of 2026-12-08, on 2026-12-14).
 # `upgrade` installs no new packages. The release workflow sets
 # `no-cache-filters: runtime`, so a cached layer from an earlier release
 # never re-ships packages that have since been patched.
-RUN apt-get update \
+# --error-on=any: a plain `apt-get update` exits 0 when an index cannot be
+# fetched (e.g. a debian-security outage), which turns `upgrade` into a
+# silent no-op and ships the stale packages. Fail the build instead.
+RUN apt-get update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser
+
+# Drop every setuid/setgid bit (su, mount, passwd, chfn, unix_chkpwd, ...).
+# The app needs none of them, and glibc's AT_SECURE environment bugs (such as
+# CVE-2026-136270, OUTPUT_CHARSET passed to setuid programs; CVSS 7.8) are only
+# reachable through them. Compose already sets no-new-privileges; this also
+# covers a plain `docker run` or an orchestrator that does not. Runs after
+# `upgrade`, which can reinstall a binary with its bit set.
+RUN find / -xdev -type f -perm /6000 -exec chmod a-s {} + \
+    && test -z "$(find / -xdev -type f -perm /6000)"
 
 WORKDIR /app
 
