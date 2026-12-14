@@ -47,13 +47,17 @@ build/
 *.egg-info/
 *.egg
 
-# Documentation & metadata
+# Documentation & metadata (README screenshots included)
 *.md
 LICENSE
+docs/
 
-# Docker files
+# Docker files (an override may hold real credentials)
 Dockerfile
 docker-compose*.yml
+docker-compose*.yaml
+compose*.yml
+compose*.yaml
 
 # CI/CD
 .github/

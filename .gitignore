@@ -69,8 +69,12 @@ htmlcov/
 # Claude Code per-user local settings (may hold tokens or local paths)
 .claude/settings.local.json
 
-# Docker local overrides
+# Docker local overrides (may hold real QBIT_PASSWORD / SECRET_KEY values).
+# Compose v2 also reads compose.override.* and the .yaml spelling.
 docker-compose.override.yml
+docker-compose.override.yaml
+compose.override.yml
+compose.override.yaml
 
 # OS
 .DS_Store

@@ -8,6 +8,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-14 security audit — dependency and image scan, housekeeping.**
+  Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs
+  return 403 to the audit environment and secret scanning is blocked, and
+  the repository has no security advisories. CodeQL's last runs (the
+  2026-12-12 scheduled run on `main` and #90) all passed. The manual check:
+  - `pip-audit` on `requirements.txt` and on the resolved 21-package tree
+    (Python 3.12): 0 findings.
+  - The OSV PyPI database (snapshot of 2026-12-13), matched against every
+    resolved version: no advisory. No advisory for any of the 21 packages
+    was published or changed since the 2026-12-07 audit.
+  - The Rust lockfiles of the compiled wheels (`bcrypt` 5.1.0,
+    `pydantic-core` 2.50.5; 129 crates), matched against the OSV crates.io
+    database. **New this week:** three advisories against the `serde_json`
+    1.0.151 inside `pydantic-core` (published 2026-12-06, no severity
+    assigned, fixed in 1.0.156 / 1.0.157):
+    - RUSTSEC-2026-0650: a `"$serde_json::private::RawValue"` key bypasses
+      the 128-level nesting limit (stack overflow).
+    - RUSTSEC-2026-0649: `RawValue` deserialized from a `Map` skips
+      validation.
+    - RUSTSEC-2026-0659: a non-ASCII key in a `bool`-keyed map gives a
+      non-UTF-8 error message.
+
+    None is reachable. `pydantic-core` parses JSON with `jiter`, and uses
+    `serde_json` only for its serializer formatters and to build a
+    `Number` from a Python int. It never deserializes JSON text with it.
+    It is built without the `raw_value` feature, so the `RawValue` key has
+    no special meaning there. No `pydantic-core` release ships a fixed
+    `serde_json` yet (2.50.5 is the latest). The `url` 2.5.8
+    (RUSTSEC-2026-0592) and `ctutils` 0.4.2 (RUSTSEC-2026-0385) notes from
+    2026-12-07 still stand.
+  - The base image's `dpkg` list, matched against the OSV Debian database:
+    found DSA-6693-1 (glibc), fixed in #90 (entry below).
+  - The OSV GitHub Actions database for the six workflow actions, and the
+    OSV Go database for the pinned BuildKit v0.35.1: no advisory.
+  - An independent code review of the backend, frontend, Dockerfile,
+    compose files and workflow (results below).
+  - **Reviewed, no change:**
+    - `fastapi` stays at 0.141.1. 0.166.0, 0.167.0 and 0.168.0
+      (2026-12-09..11) add lifespan-scoped, `Annotated`-alias and
+      context-manager dependencies, with no security fix, and still require
+      `opentelemetry-api`.
+    - `uvicorn` stays at 0.55.0. 0.56.0 (2026-12-07) adds
+      `--limit-connection-max-age` and fixes HTTP/2 keep-alive and Unix
+      socket cleanup. qbitread serves plain HTTP/1.1 over h11 on TCP, so
+      none applies, and there is no advisory. Its source diff was reviewed.
+    - `idna` 3.22 (2026-12-10) is resolved under the existing floor. It
+      applies the Bidi rule to every label, with no advisory.
+    - `httpx` 0.29.0 and `PyJWT` 2.15.1 stay untaken, as before.
+    - Every direct dependency is still imported or run by the app.
+  - **Docs and housekeeping:**
+    - `requirements.txt`: the `fastapi` hold note now covers up to 0.168.0,
+      and a note records why `uvicorn` 0.56.0 is not taken.
+    - `.gitignore` now also ignores `docker-compose.override.yaml` and
+      `compose.override.yml` / `.yaml`, which Compose v2 reads too and
+      which usually hold real credentials. `.dockerignore` excludes the
+      same names and `docs/` (README screenshots) from the build context.
+
 - **2026-12-14 security audit — glibc 2.41-12+deb13u6 (DSA-6693-1;
   CVE-2026-136270, CVSS 7.8) is now guaranteed to ship, and the image has
   no setuid binaries.**
