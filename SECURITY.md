@@ -86,6 +86,9 @@ single qBittorrent instance behind a trusted reverse proxy.
 - **Resurrected bootstrap admin.** `ADMIN_PASSWORD` only creates the admin
   on an empty install. An admin account another admin deleted stays
   deleted across restarts.
+- **Privilege escalation inside the container.** The app runs as non-root,
+  and the image has no setuid/setgid binaries, so bugs that need one
+  (glibc's setuid-environment flaws, for example) have nothing to target.
 
 ### What qBitRead does **not** defend against
 
@@ -124,6 +127,10 @@ single qBittorrent instance behind a trusted reverse proxy.
 - Back up the `/app/data` volume (contains `qbitread.db` and `.secret_key`)
   before upgrades.
 - Update to new releases. Each release build applies the Debian security
-  updates available that day (OpenSSL included), so an older image keeps
-  whatever OS packages were current when it was built.
+  updates available that day (OpenSSL and glibc included), and fails rather
+  than ship without them, so an older image keeps whatever OS packages were
+  current when it was built.
+- Keep `no-new-privileges` and `cap_drop: [ALL]` from the shipped compose
+  files. The image already has no setuid/setgid binaries, but those options
+  also cover anything mounted into the container.
 - Rotate operator passwords periodically via the admin panel.

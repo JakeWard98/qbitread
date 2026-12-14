@@ -8,6 +8,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-14 security audit — glibc 2.41-12+deb13u6 (DSA-6693-1;
+  CVE-2026-136270, CVSS 7.8) is now guaranteed to ship, and the image has
+  no setuid binaries.**
+  - The `python:3.12-slim` tag (CPython 3.12.16, Debian 13.8, digest
+    `sha256:5b5fe805…`) still carries glibc 2.41-12+deb13u5. Matching its
+    `dpkg` list against the OSV Debian database found DSA-6693-1
+    (2026-12-08), glibc 2.41-12+deb13u6, plus two CVEs fixed in that same
+    version:
+    - **CVE-2026-136270** (CVSS 3.1 7.8): `OUTPUT_CHARSET` is not removed
+      from the environment of setuid (`AT_SECURE`) programs, so a local user
+      who controls the environment can escalate through a standard setuid
+      binary.
+    - CVE-2026-84243 (7.0): `LANGUAGE` entries with `/` or `..` make gettext
+      load a crafted `.mo` file.
+    - DSA-6693-1's six CVEs: three `iconv` buffer over-reads (CP949,
+      ISO-2022-CN-EXT, IBM1390/1399; 5.9 each), a wide `scanf` off-by-one
+      (4.8), and double frees on allocation failure in `regcomp`/`regexec`
+      and `glob` (3.7 each).
+    - OpenSSL 3.5.9, libzstd and shadow (DSA-6682-1, -6657-1, -6661-1, from
+      the 2026-12-07 audit) are also still in the tag.
+  - **Not reachable in qbitread.** CVE-2026-136270 needs an attacker who can
+    set the environment and run a setuid program inside the container. The
+    app runs no subprocesses, and the shipped compose files set
+    `no-new-privileges`, under which setuid bits are ignored. Python's
+    `gettext`, codecs, `re` and `glob` do not call the affected glibc
+    functions.
+  - **The gap this closes: the image's security upgrade could silently do
+    nothing.** The runtime stage's plain `apt-get update` exits 0 when it
+    cannot fetch an index (a debian-security outage, a DNS failure), so
+    `apt-get upgrade` installed nothing and the build still passed.
+    Reproduced with the mirror unreachable: the old step built
+    "successfully" with libc6 2.41-12+deb13u5. It now runs
+    `apt-get update --error-on=any`, and the same build fails (exit 100)
+    instead of shipping a vulnerable glibc or OpenSSL.
+  - **Defence in depth: no setuid/setgid binaries.** The base image has 11
+    (`su`, `mount`, `umount`, `passwd`, `chfn`, `chsh`, `gpasswd`, `newgrp`,
+    and setgid `chage`, `expiry`, `unix_chkpwd`). A new step after the
+    upgrade strips every bit and fails the build if one remains. That
+    leaves CVE-2026-136270 and any future `AT_SECURE` bug in glibc with
+    nothing to target, even when the image runs without
+    `no-new-privileges` (a plain `docker run`, or an orchestrator that
+    does not set it).
+  - Tested: the patched image built with the apt steps stubbed (the sandbox
+    cannot reach deb.debian.org). It has 0 setuid/setgid files, and it
+    served login, `/api/torrents` and `/api/transfer` as `appuser` with a
+    read-only rootfs, `cap_drop: ALL` and `no-new-privileges`. The qBit
+    password did not appear in the log.
+  - **Release note:** v1.7.7 (2026-11-30) was built before the runtime
+    upgrade step (#88) existed, so it still ships glibc 2.41-12+deb13u5 and
+    OpenSSL 3.5.9. Publish a release to ship this fix.
+
 - **2026-12-07 security audit — 1 Low and 2 Info code fixes,
   `pydantic-settings` 2.16.4, housekeeping.**
   Scheduled weekly audit. GitHub's Dependabot, code-scanning and
