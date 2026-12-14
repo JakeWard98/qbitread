@@ -126,7 +126,7 @@ Pre-releases do **not** update `latest`.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `QBIT_HOST` | Yes | — | qBittorrent Web UI URL (e.g. `http://qbit:8080`). A `user:password@` part is sent as HTTP Basic auth (e.g. for a proxy in front of qBit) and is masked in the log |
+| `QBIT_HOST` | Yes | — | qBittorrent Web UI URL (e.g. `http://qbit:8080`). Must start with `http://` or `https://`, or the app will not start. A `user:password@` part is sent as HTTP Basic auth (e.g. for a proxy in front of qBit) and is masked in the log |
 | `QBIT_USERNAME` | Yes | `admin` | qBittorrent username |
 | `QBIT_PASSWORD` | Yes | — | qBittorrent password |
 | `SECRET_KEY` | No | auto-generated | JWT signing key. Auto-generated and persisted to the data volume if not set |

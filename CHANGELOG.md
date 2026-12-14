@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
-- **2026-12-14 security audit — dependency and image scan, housekeeping.**
+- **2026-12-14 security audit — 1 Low and 1 Info code fix, dependency and
+  image scan, housekeeping.**
   Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs
   return 403 to the audit environment and secret scanning is blocked, and
   the repository has no security advisories. CodeQL's last runs (the
@@ -43,7 +44,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The OSV GitHub Actions database for the six workflow actions, and the
     OSV Go database for the pinned BuildKit v0.35.1: no advisory.
   - An independent code review of the backend, frontend, Dockerfile,
-    compose files and workflow (results below).
+    compose files and workflow. Each finding below was reproduced against a
+    running instance with a stub qBittorrent serving 40k torrents, before
+    and after the fix.
+
+  Apart from the glibc fix (#90), nothing is Critical, High or Moderate.
+  - **Low: a deleted account's held `/api/torrents` send slots passed to
+    the next account created.**
+    - The per-account cap of 4 multi-chunk sends was keyed by `user.id`.
+      `users.id` is `INTEGER PRIMARY KEY` without `AUTOINCREMENT`, so
+      SQLite gives a deleted account's id to the next account created.
+    - A deleted account's stuck sends keep their slots until its client
+      disconnects (by design, 2026-12-07). So when a `user` account opened 4
+      non-reading `GET /api/torrents` connections, and an admin deleted
+      it (plausibly for that reason) and created a new account, the new
+      account got 429 on every dashboard poll ("Cannot reach qBittorrent")
+      for as long as the old sockets stayed open.
+    - Reproduced: the new account got the old id and 429 three times in a
+      row while the admin got 200. It recovered only after the old
+      sockets closed.
+    - The fix: slots are keyed by `(user.id, user.created_at)`.
+      `created_at` has microsecond precision and is never reused, and a
+      password change keeps it, so an account cannot reset its own cap. No
+      schema change. Same test: the old account still got 429 on its 5th
+      request, and the new account got 200 straight away. The 2026-12-07
+      chunked-body regression test still passes (429 each round, file
+      descriptors flat, 4 "send abandoned" lines, no tracebacks).
+  - **Info: a `QBIT_HOST` without `http://` / `https://` still put its
+    password in the log (the 2026-11-30 and 2026-12-07 redaction fixes were
+    incomplete).**
+    - `display_host` masks only a `scheme://user:pw@` userinfo. httpx
+      accepts several malformed values without raising `InvalidURL`:
+      `qbuser:pw@qbit:8080` (scheme `qbuser`), `http:/qbuser:pw@qbit`,
+      `http:qbuser:pw@qbit` (no host), and any value with a leading
+      space. The startup `qBit target:` line logged these verbatim, and
+      each failed poll logged `unsupported protocol 'qbuser://'`.
+    - Reproduced: the password appeared in the startup log for the first
+      two forms.
+    - The fix: `QBitClient` strips surrounding whitespace and accepts only
+      an absolute `http`/`https` URL with a host. Anything else stops
+      startup with the existing generic error, which names no value and is
+      not chained. Same test: 0 copies of the password for every form. A
+      value with a leading space now starts and is masked. Valid URLs (an
+      uppercase scheme, IPv6, a userinfo) behave as before.
+    - Needs a misconfiguration under which the app could not reach qBit
+      anyway. Log only: nothing reached the browser.
+  - **Reviewed, clean:**
+    - Roles: a `user` session got 403 on all 7 admin endpoints and a
+      redirect from `/admin`, and roles are always read from the DB.
+    - Sessions: the JWT algorithm allow-list, the required `jti`, logout
+      revocation, `token_version` rotation, and setup-race atomicity.
+    - Requests: CSRF exemptions and `_route_path`; a no-cors `text/plain`
+      POST to `/api/auth/setup` gets 422.
+    - The rate limiter's XFF walk and IPv6 /64 buckets.
+    - Data: `escHtml()` / `textContent` on every qBit-supplied string;
+      `magnet_uri` and tracker passkeys never reach the browser; SQL is
+      parameterised; static-file traversal is blocked.
+    - Headers and CSP; the Dockerfile, compose and workflow hardening.
   - **Reviewed, no change:**
     - `fastapi` stays at 0.141.1. 0.166.0, 0.167.0 and 0.168.0
       (2026-12-09..11) add lifespan-scoped, `Annotated`-alias and
@@ -64,6 +121,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `compose.override.yml` / `.yaml`, which Compose v2 reads too and
       which usually hold real credentials. `.dockerignore` excludes the
       same names and `docs/` (README screenshots) from the build context.
+    - README, SECURITY.md, CLAUDE.md and `.env.example` now state that
+      `QBIT_HOST` must start with `http://` or `https://`, and CLAUDE.md
+      records why the send-slot key includes `created_at`.
+  - **Release note:** v1.7.7 (2026-11-30) predates #87, #88, #90 and this
+    entry. Publish a release to ship them in the image.
 
 - **2026-12-14 security audit — glibc 2.41-12+deb13u6 (DSA-6693-1;
   CVE-2026-136270, CVSS 7.8) is now guaranteed to ship, and the image has

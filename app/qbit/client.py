@@ -22,21 +22,30 @@ def _redact_userinfo(url: str) -> str:
 
 class QBitClient:
     def __init__(self, host: str, username: str, password: str):
-        self._host = host.rstrip("/")
-        self.display_host = _redact_userinfo(self._host)
+        # Surrounding whitespace (a common .env slip) would hide the scheme
+        # from _redact_userinfo.
+        self._host = host.strip().rstrip("/")
         self._username = username
         self._password = password
         try:
-            self._client = httpx.AsyncClient(base_url=self._host, timeout=10.0)
+            url = httpx.URL(self._host)
         except httpx.InvalidURL:
             # httpx quotes the part it could not parse, which for an unencoded
-            # / ? # in the password is the start of the password, and
-            # display_host cannot mask a userinfo it cannot find. Fail
-            # without the value, and without chaining the original error.
+            # / ? # in the password is the start of the password.
+            url = None
+        # Only an absolute http(s) URL with a host can reach qBit, and only
+        # that form has a userinfo display_host can find and mask. httpx
+        # accepts "user:pw@qbit:8080" (scheme "user") and "http:user:pw@qbit"
+        # (no host) without error, and the startup line logged them verbatim.
+        # Fail without the value, and without chaining the original error.
+        if url is None or url.scheme not in ("http", "https") or not url.host:
             raise ValueError(
-                "QBIT_HOST is not a valid URL (value not shown: it may contain a "
-                "password). Percent-encode any / ? # @ in a user:password@ part."
-            ) from None
+                "QBIT_HOST must be an http:// or https:// URL with a host, e.g. "
+                "http://qbit:8080 (value not shown: it may contain a password). "
+                "Percent-encode any / ? # @ in a user:password@ part."
+            )
+        self.display_host = _redact_userinfo(self._host)
+        self._client = httpx.AsyncClient(base_url=url, timeout=10.0)
         self._authenticated = False
         self._login_cooldown = 0
         self._last_login_failure = 0.0
