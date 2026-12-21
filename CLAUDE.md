@@ -103,7 +103,7 @@ Browser  -->  FastAPI (auth + proxy)  -->  qBittorrent API
 
 - JWT tokens are stored in **HTTP-only, SameSite=Strict** cookies. Never move tokens to localStorage, sessionStorage, or response bodies.
 - When `SECURE_COOKIES=true`, cookies get the Secure flag (required behind HTTPS reverse proxy).
-- JWT expiry is 12 hours by default (`JWT_EXPIRY_MINUTES=720`).
+- JWT expiry is 12 hours by default (`JWT_EXPIRY_MINUTES=720`). `verify_jwt()` requires the `exp` claim, so a token without one is rejected rather than never expiring.
 - `JWT_ALGORITHM` is limited to `HS256` / `HS384` / `HS512` (a `Literal` in `app/config.py`, so anything else stops startup). `SECRET_KEY` is a shared secret; never allow an asymmetric algorithm or `none`.
 - Each user has a random `token_version` that is embedded in their JWT (`ver`) and checked on every request. It is regenerated on password change, revoking existing sessions, and is unique per account, so a re-created username never revives an old token.
 - Every JWT carries a random `jti`. Logout records it in the `revoked_tokens` table (rows are purged once the token would have expired), so a copied cookie stops working at logout while the account's other sessions stay signed in. Tokens without a `jti` are rejected. Both the API dependency and the page routes validate through `user_from_token()` in `app/auth/dependencies.py`; do not add a second validation path.
@@ -134,6 +134,7 @@ Applied via `SecurityHeadersMiddleware` in `app/middleware.py`:
 - `Referrer-Policy: strict-origin-when-cross-origin`
 - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 - `Strict-Transport-Security: max-age=63072000; includeSubDomains` — only set when `SECURE_COOKIES=true` (HSTS over HTTP would cause upgrade loops).
+- `Cache-Control: no-store` on every `/api/` response (matched on `_route_path`), unless the route set its own. API bodies are per-user, so they must stay out of shared caches such as a CDN "cache everything" rule. Pages are static files and keep no `Cache-Control`; static assets get `no-cache, must-revalidate`.
 
 ### SQLite Hardening
 

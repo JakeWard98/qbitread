@@ -36,6 +36,10 @@ data/
 *.db-shm
 *.sqlite-journal
 *.sqlite3-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
 
 # Logs
 *.log
