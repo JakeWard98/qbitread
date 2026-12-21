@@ -8,6 +8,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-21 security audit — SQLite FTS5 code-execution CVEs (CVSS 4.0
+  8.5, no fixed Debian package): database connections can no longer reach
+  FTS5 code.**
+  - The image's Python uses Debian's `libsqlite3-0` 3.46.1-7+deb13u2. It is
+    built with `ENABLE_FTS5` (and FTS3/4, `DBPAGE_VTAB`, `SESSION`).
+    Matching the `python:3.12-slim` `dpkg` list (CPython 3.12.16, Debian
+    13.8, rebuilt 2026-12-19) against the OSV Debian database found no
+    advisory with a fix newer than the installed version. It did find these
+    unfixed FTS5 CVEs, which neither Debian nor a SQLite release has fixed
+    yet:
+    - **CVE-2026-154739** (8.5, published 2026-12-17): a NEAR query on an
+      FTS5 table with `pgsz=65536` overflows a heap buffer in
+      `fts5ExprNearIsMatch()`. Needs the ability to run SQL.
+    - **CVE-2026-154740** (8.5, 2026-12-17): heap overflow in
+      `fts5MergePrefixLists()` from a crafted FTS5 index, built by SQL or
+      supplied as a database file.
+    - **CVE-2026-119373** and **CVE-2026-119374** (8.5, 2026-10-30): heap
+      overflows in `fts5MergeRowidLists()` and `fts5DoSecureDelete()`, the
+      second from a crafted database file.
+    - Lower-scored FTS5 bugs from the same batch: CVE-2026-152923 (4.8),
+      CVE-2026-154741 (4.4), CVE-2026-154742 (4.8). Nine more SQLite CVEs
+      (CVE-2026-156327..156335) were published on 2026-12-20 with no
+      details yet.
+  - **Not reachable before this change, either.** Every one needs an FTS5
+    virtual table. An attacker gets one only by running their own SQL or by
+    planting a crafted database file. qbitread's SQL is all fixed and
+    parameterised, and its database sits in the `0700` data volume. The
+    two other unfixed 8.5 SQLite CVEs don't apply: CVE-2026-119379 is in the
+    session extension's C API, which Python never calls, and
+    CVE-2026-119586 is in the `sqlite3` command-line shell, which the image
+    does not include.
+  - **The change: no connection can reach FTS5 code, even if one of those
+    preconditions ever held.** There is no fixed library to install, so
+    every connection now goes through `_HardenedConnection` in
+    `app/database.py`, which:
+    - turns on `SQLITE_DBCONFIG_DEFENSIVE`, blocking `writable_schema` and
+      writes to `sqlite_dbpage` or shadow tables, the SQL ways to forge a
+      schema or a corrupt index;
+    - turns off `SQLITE_DBCONFIG_TRUSTED_SCHEMA`;
+    - installs an authorizer that denies `CREATE VIRTUAL TABLE`, `DROP` of
+      a virtual table, `ATTACH` and `DETACH`;
+    - refuses to open a database whose `PRAGMA table_list` shows a virtual
+      table. qbitread never creates one, so such a file has been tampered
+      with. Startup fails with a clear error, and requests get a 500. The
+      pragma runs under an authorizer that allows nothing else. Otherwise
+      `table_list` would connect the virtual table to count its columns,
+      and for FTS5 that reads the attacker's `_config` and structure
+      records before the refusal (found by the security review of this
+      change, and confirmed with a statement trace).
+  - Tested with Debian's own `libsqlite3.so.0.8.6` taken from the image.
+    Without the change, `CREATE VIRTUAL TABLE … USING fts5`, `ATTACH`, a
+    `sqlite_dbpage` write, and opening a database holding an FTS5 table
+    (including one named `users`) all succeeded. With it, each fails.
+    Against a running instance, the admin bootstrap, login, `/me`, user
+    create, password change (old session 401), role change, delete,
+    refresh-rate read/write, the page routes, and logout with revocation
+    all still work. A legacy `is_admin` database still migrates. Adding an
+    FTS5 table to the live file made the next request fail with 500, and a
+    restart refused to start. No password appeared in the log. Overhead is
+    about 50 µs per connection.
+  - When Debian ships a fixed `libsqlite3-0`, the release build's
+    `apt-get upgrade` installs it with no change here.
+
 - **2026-12-14 security audit — 1 Low and 1 Info code fix, dependency and
   image scan, housekeeping.**
   Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs

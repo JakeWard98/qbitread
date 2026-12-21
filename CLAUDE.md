@@ -32,7 +32,7 @@ itself is mandatory.
 app/                    # Backend (FastAPI)
   main.py               # App entry point, lifespan, page routes
   config.py             # Pydantic Settings (env var config)
-  database.py           # aiosqlite connection, DB init, migrations
+  database.py           # Hardened aiosqlite connection, DB init, migrations
   middleware.py          # Security headers, CSRF, rate limiting
   auth/                 # Authentication module
     models.py           # User dataclass model
@@ -134,6 +134,13 @@ Applied via `SecurityHeadersMiddleware` in `app/middleware.py`:
 - `Referrer-Policy: strict-origin-when-cross-origin`
 - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 - `Strict-Transport-Security: max-age=63072000; includeSubDomains` — only set when `SECURE_COOKIES=true` (HSTS over HTTP would cause upgrade loops).
+
+### SQLite Hardening
+
+- Every connection is opened through `_connect()` in `app/database.py`, which builds a `_HardenedConnection` (passed to `aiosqlite.connect` as `factory`). Do not call `aiosqlite.connect` anywhere else.
+- `_HardenedConnection` turns on `SQLITE_DBCONFIG_DEFENSIVE` (no `writable_schema`, and no writes to `sqlite_dbpage` or shadow tables), turns off `SQLITE_DBCONFIG_TRUSTED_SCHEMA`, and installs an authorizer that denies `CREATE VIRTUAL TABLE`, `DROP` of a virtual table, `ATTACH` and `DETACH`. It refuses to open a database whose `PRAGMA table_list` shows a virtual table: the app never creates one, so the file has been tampered with. Startup then fails, and requests get a 500. That pragma runs under `_pragma_only`, an authorizer that denies everything but the pragma: unguarded, `table_list` connects each virtual table to count its columns, which runs FTS5 code on the planted file before the refusal.
+- Why: the image's Debian `libsqlite3` is built with FTS5, which keeps getting code-execution CVEs (CVE-2026-119373, -119374, -154739, -154740; CVSS 4.0 8.5) with no fixed package yet. All of them need a virtual table. The fixed library ships with the release build's `apt-get upgrade` once Debian publishes it. Keep this hardening anyway: qbitread needs no virtual tables.
+- `Connection.setconfig()` needs Python 3.12 or newer.
 
 ### Same-Origin Only
 
