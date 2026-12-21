@@ -54,7 +54,13 @@ def create_jwt(username: str, role: str, token_version: str) -> str:
 
 def verify_jwt(token: str) -> dict | None:
     try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        # create_jwt() always sets exp; a token without one would never expire.
+        return jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+            options={"require": ["exp"]},
+        )
     except jwt.PyJWTError:
         return None
 

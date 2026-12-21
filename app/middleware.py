@@ -75,6 +75,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if settings.SECURE_COOKIES:
             response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+        # API responses are per-user (an admin's /api/torrents carries ratios,
+        # /api/auth/users the account list). Keep them out of shared caches,
+        # such as a CDN "cache everything" rule in front of the app.
+        if _route_path(request.scope).startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")
         # NOTE: 'unsafe-inline' is required for style-src because templates and JS
         # use inline style attributes extensively. Removing it requires migrating
         # all inline styles to CSS classes — tracked as a future improvement.

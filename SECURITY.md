@@ -62,6 +62,10 @@ single qBittorrent instance behind a trusted reverse proxy.
   quoted-attribute contexts; CSP is `script-src 'self'` with
   `base-uri 'none'`, `object-src 'none'` and `form-action 'self'`.
 - **Clickjacking.** `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'`.
+- **Shared caches.** Every API response is sent with `Cache-Control: no-store`.
+  A CDN or proxy in front of qBitRead (even one with a "cache everything"
+  rule) therefore never stores one user's torrent list or the account list
+  and serves it to someone else.
 - **Reverse-proxy header spoofing.** `X-Forwarded-For` is only trusted when
   the request comes from an IP listed in `TRUSTED_PROXIES`, and then only
   the right-most hop your proxies did not add is used, so a client-supplied

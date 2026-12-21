@@ -8,6 +8,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-21 security audit — 2 Info hardening fixes, dependency and image
+  scan, housekeeping.**
+  Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs
+  still return 403 to the audit environment, secret scanning is still
+  blocked, and the repository has no security advisories. CodeQL's last
+  runs (the 2026-12-19 scheduled run on `main`, #90 and #91) all passed.
+  The manual check:
+  - `pip-audit` on `requirements.txt` and on the resolved 21-package tree
+    (Python 3.12): 0 findings.
+  - The OSV PyPI database (snapshot of 2026-12-20), matched against every
+    resolved version: no advisory. None of the 21 packages has had an
+    advisory published or changed since the 2026-12-14 audit.
+  - The Rust lockfiles of the compiled wheels (`bcrypt` 5.1.0,
+    `pydantic-core` 2.50.5; 129 crates), matched against the OSV crates.io
+    database: the same five advisories as last week (`serde_json` 1.0.151
+    ×3, `url` 2.5.8, `ctutils` 0.4.2), none reachable (see 2026-12-14 and
+    2026-12-07). Nothing new, and neither package has a new release.
+  - The base image's `dpkg` list, matched against the OSV Debian database.
+    The `python:3.12-slim` tag was rebuilt 2026-12-19 (CPython 3.12.16,
+    Debian 13.8, 87 packages) and now carries glibc 2.41-12+deb13u6 and
+    OpenSSL 3.5.10 itself. No advisory has a fix newer than what is
+    installed. New unfixed CVEs:
+    - SQLite FTS5, CVSS 8.5: mitigated in #92 (entry below).
+    - `perl` File::Path / Module::Load (CVE-2026-139841/139842/139843/
+      139845, CVE-2026-151128/151129, 2026-12-14): only `perl-base` is
+      installed (dpkg's maintainer scripts use it at build time), and the
+      app never runs Perl. No fix exists yet.
+  - The OSV GitHub Actions database for the six workflow actions, and the
+    OSV Go database for the pinned BuildKit v0.35.1: no advisory.
+  - An independent code review of the backend, frontend, Dockerfile,
+    compose files and workflow, run against live instances. These used a
+    stub qBittorrent serving hostile torrent names, then 40k torrents for
+    load. Nothing Critical, High, Moderate or Low. Two Info items were
+    fixed:
+  - **Info: authenticated API responses had no `Cache-Control`.**
+    - Only `/api/qbit/browser-auth-creds` sent `no-store`. `/api/torrents`
+      (an admin's carries ratios), `/api/transfer`, `/api/auth/me`,
+      `/api/auth/users` and `/api/qbit/connection-info` sent no
+      `Cache-Control` and no `Vary`.
+    - With a CDN in front (the README already covers Cloudflare) and a
+      "cache everything" rule, a shared cache could store one user's
+      response and serve it to anyone. That needs an operator
+      misconfiguration: CDNs don't cache JSON by default.
+    - The fix: `SecurityHeadersMiddleware` adds `Cache-Control: no-store`
+      to every `/api/` response (matched on `_route_path`) unless the route
+      set its own.
+    - Tested on a live instance: all five endpoints above, plus 401, 403
+      (CSRF), a failed login and an unknown `/api/` path, now send
+      `no-store`. Pages and static files are unchanged.
+  - **Info: a JWT without `exp` was accepted and never expired.**
+    - `verify_jwt()` checked `exp` only when it was present. `create_jwt()`
+      always sets it, and forging a token needs `SECRET_KEY`, so this is
+      hardening only.
+    - The fix: `jwt.decode(..., options={"require": ["exp"]})`.
+    - Tested: a token signed with the real key and carrying the right
+      `ver` and `jti`, but no `exp`, now gets 401 from the API and a
+      redirect from `/admin`. Normal sessions still work.
+  - **Reviewed, clean:**
+    - The login rate limiter, against encoded, case-varied, slash-varied
+      and absolute-form paths, other methods, HTTP/1.0 and spoofed
+      `X-Forwarded-For` / `X-Real-IP` / `Forwarded`. Every variant got 429
+      or failed to route.
+    - CSRF, including under `--root-path`. The pre-setup
+      `/api/auth/setup` rejects `text/plain`, form and multipart bodies
+      (422).
+    - Roles (a `user` session got 403 on all 9 admin endpoints).
+    - The JWT `alg`/key/`jti`/`ver` checks, logout revocation, and
+      revocation on password change.
+    - XSS: the real `render()` run in Node against hostile names,
+      categories and states, and every `innerHTML` sink in `admin.js`.
+    - Credential and log isolation. `magnet_uri` and tracker passkeys never
+      reach the browser.
+    - The 64 KiB body cap, and the `/api/torrents` send-slot cap with
+      non-reading clients.
+    - Headers and CSP on every status code, static-file traversal,
+      parameterised SQL, and the Dockerfile, compose and workflow
+      hardening.
+  - **Housekeeping:** `.gitignore` and `.dockerignore` now also ignore the
+    `*.sqlite-wal` / `*.sqlite-shm` / `*.sqlite3-wal` / `*.sqlite3-shm`
+    sidecars. They hold database pages, and only the `.db` spellings were
+    covered. The `requirements.txt` notes now cover the releases below.
+  - **Reviewed, no change:**
+    - `fastapi` stays at 0.141.1. 0.168.1..0.168.3 (2026-12-14..17) only
+      fix the per-dependency concurrency limit added in 0.166..0.168. No
+      security fix, and they still require `opentelemetry-api`.
+    - `uvicorn` stays at 0.55.0. 0.57.0 (2026-12-14) adds a
+      `--timeout-lame-duck` shutdown mode. 0.58.0 (2026-12-16) makes the
+      `auto` loop and HTTP choice prefer the optional `zuvloop` / `zttp`
+      packages, which are not installed. No advisory. The source diff was
+      reviewed.
+    - `httpx` 0.29.0 and `PyJWT` 2.15.1 stay untaken, as before.
+  - **Release note:** the latest release, v1.7.7 (2026-11-30), predates
+    #88, #90 and #92. Its image still ships OpenSSL 3.5.9 and glibc
+    2.41-12+deb13u5 (DSA-6682-1, DSA-6693-1) and has no SQLite hardening.
+    Publish a release to ship them.
+
 - **2026-12-21 security audit — SQLite FTS5 code-execution CVEs (CVSS 4.0
   8.5, no fixed Debian package): database connections can no longer reach
   FTS5 code.**

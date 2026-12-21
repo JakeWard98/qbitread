@@ -193,7 +193,7 @@ If your reverse proxy runs on a different IP from the container, set `TRUSTED_PR
 - **CSRF protection** — double-submit cookie pattern on all mutating requests
 - **Rate limiting** — 5 login attempts per minute per IP
 - **Password policy** — enforced on all new accounts; weak existing passwords are flagged
-- **Security headers** — CSP, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy
+- **Security headers** — CSP, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy, and `Cache-Control: no-store` on every API response so a CDN or shared cache never stores one user's data
 - **Credential isolation** — by default, qBittorrent credentials exist only on the server and are never sent to the browser or written to the log. The opt-in `ENABLE_BROWSER_AUTH` feature is the one documented exception
 - **Non-root container** — runs as `appuser` with no login shell
 - **Patched base image** — each release build applies the Debian security updates available that day, even when the `python:3.12-slim` tag is behind. The build fails rather than ship without them if the Debian mirror cannot be reached
