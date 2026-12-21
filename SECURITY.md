@@ -50,6 +50,13 @@ single qBittorrent instance behind a trusted reverse proxy.
 - **User enumeration.** Login response timing is constant whether the username
   exists or not (bcrypt verification always runs against a dummy hash).
 - **SQL injection.** All SQL is parameterised via `aiosqlite`.
+- **SQLite full-text-search (FTS5) bugs.** SQLite's FTS5 extension has had
+  several memory-safety bugs that can run code (CVSS up to 8.5), some with
+  no fixed Debian package yet. They need a full-text table, which qBitRead
+  never creates. Every database connection refuses to create one, attach
+  another database file or rewrite the schema. It also refuses to open a
+  database that already contains one, as such a file has been tampered
+  with.
 - **XSS in the dashboard.** All user-controlled strings are rendered via
   `textContent` or an `escHtml()` helper that is safe in both text and
   quoted-attribute contexts; CSP is `script-src 'self'` with

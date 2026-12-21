@@ -1,5 +1,6 @@
 import logging
 import os
+import sqlite3
 import time
 from contextlib import asynccontextmanager
 
@@ -41,15 +42,75 @@ CREATE TABLE IF NOT EXISTS revoked_tokens (
 """
 
 
+# SQLite's FTS5 full-text extension keeps having memory-safety bugs that can
+# run code (CVE-2026-119373, CVE-2026-119374, CVE-2026-154739, CVE-2026-154740;
+# CVSS 4.0 8.5). Debian has no fixed libsqlite3 yet, and qbitread never uses
+# full-text search. Reaching FTS5 code needs a virtual table, which an attacker
+# gets either by running SQL (CREATE VIRTUAL TABLE, ATTACH, or writing the
+# schema or raw pages) or by planting a crafted database file. Every
+# connection blocks both ways in.
+_DENIED_ACTIONS = frozenset({
+    sqlite3.SQLITE_CREATE_VTABLE,
+    sqlite3.SQLITE_DROP_VTABLE,
+    sqlite3.SQLITE_ATTACH,
+    sqlite3.SQLITE_DETACH,
+})
+
+
+def _authorizer(action, _arg1, _arg2, _db_name, _source):
+    return sqlite3.SQLITE_DENY if action in _DENIED_ACTIONS else sqlite3.SQLITE_OK
+
+
+def _pragma_only(action, _arg1, _arg2, _db_name, _source):
+    return sqlite3.SQLITE_OK if action == sqlite3.SQLITE_PRAGMA else sqlite3.SQLITE_DENY
+
+
+class _HardenedConnection(sqlite3.Connection):
+    """A sqlite3 connection that cannot reach virtual-table code.
+
+    DEFENSIVE blocks writable_schema and writes to sqlite_dbpage and shadow
+    tables, and TRUSTED_SCHEMA off stops a view or trigger from running unsafe
+    functions. A database that already holds a virtual table is refused,
+    without connecting to it: qbitread never creates one, so the file has been
+    tampered with.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        try:
+            self.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+            self.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
+            # table_list compiles a SELECT on any table whose columns are not
+            # yet known, and for a virtual table that runs the module's
+            # connect code (FTS5 reads its config) before the check below can
+            # refuse it. Allow nothing but the pragma itself while it runs; the
+            # table type comes from the parsed schema either way.
+            self.set_authorizer(_pragma_only)
+            if any(row[2] == "virtual" for row in self.execute("PRAGMA table_list")):
+                raise sqlite3.DatabaseError(
+                    "database contains a virtual table, which qbitread never "
+                    "creates; refusing to open it"
+                )
+            self.set_authorizer(_authorizer)
+        except BaseException:
+            self.close()
+            raise
+
+
+def _connect():
+    # aiosqlite builds the connection in its worker thread, through `factory`.
+    return aiosqlite.connect(db_path, factory=_HardenedConnection)
+
+
 @asynccontextmanager
 async def get_connection():
-    async with aiosqlite.connect(db_path) as conn:
+    async with _connect() as conn:
         conn.row_factory = aiosqlite.Row
         yield conn
 
 
 async def get_db():
-    async with aiosqlite.connect(db_path) as conn:
+    async with _connect() as conn:
         conn.row_factory = aiosqlite.Row
         yield conn
 
@@ -138,7 +199,7 @@ async def _migrate_add_app_settings(conn):
 
 async def init_db():
     new_db = not os.path.exists(db_path)
-    async with aiosqlite.connect(db_path) as conn:
+    async with _connect() as conn:
         if new_db:
             # The DB holds bcrypt hashes: create it owner-only. SQLite gives
             # its journal/WAL files the same mode as the DB file. Existing
