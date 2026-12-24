@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The backend is rewritten in Rust.** The reason is less to patch: the
+  Python image shipped a Debian userland, CPython and 21 PyPI packages, and
+  most audit findings below were about those. The new image holds one static
+  binary and the CA certificates.
+  - The pages, API, settings, roles and stored data are the same. Accounts,
+    passwords and open sessions carry over, and the Python image can still
+    use the volume afterwards. Tested in both directions.
+  - **Action needed when upgrading:** the health check in your compose file
+    calls Python and must change. See "Upgrading from the Python version" in
+    the README.
+  - In a local comparison the image went from 220 MB to 12 MB and idle memory
+    from about 40 MB to 1.5 MB.
+  - 28 black-box HTTP tests were written against the Python backend first,
+    then used to build the Rust one. Both pass them.
+  - The previous backend stays in `app/`, unbuilt and unshipped, until the
+    Rust version has had a beta release.
+- Differences on purpose:
+  - A client that does not read `/api/torrents` within 60 seconds is now
+    disconnected. Before, its connection and slot were stuck until it left.
+  - Validation errors (422) return `detail` as one readable sentence. The
+    admin and setup pages showed `[object Object]` for the old format, which
+    also echoed the submitted password back.
+  - A request without a session gets 401 even if its body is malformed.
+  - The first qBittorrent login no longer delays startup.
+  - Slow request headers (75 s) and bodies (30 s) time out.
+  - `/login/` with a trailing slash is a 404 instead of a redirect.
+  - A few invalid settings stop startup; the README lists them.
+  - TLS to an `https://` `QBIT_HOST` refuses a self-signed CA certificate used
+    as the server's own certificate, even if `SSL_CERT_FILE` trusts it.
+- New `LISTEN_ADDR` setting, and a `qbitread healthcheck` command that the
+  image and the compose files use.
+- CI runs lint, tests and an image check on amd64 and arm64, and `cargo
+  audit` on every pull request and weekly. Releases build each platform on
+  its own runner, without QEMU or a layer cache.
+
 ### Security
 - **2026-12-21 security audit — 2 Info hardening fixes, dependency and image
   scan, housekeeping.**

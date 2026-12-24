@@ -14,36 +14,37 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
-  build-and-push:
-    name: Build and push multi-platform image
-    runs-on: ubuntu-latest
+  # One native build per platform, pushed without a tag. No QEMU: compiling Rust
+  # under emulation takes far too long.
+  build:
+    name: Build ${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
 
     steps:
-      # ── 1. Lowercase image name ────────────────────────────────────────────
+      # ── Lowercase image name ────────────────────────────────────────────
       # github.repository preserves the owner's original casing (e.g.
       # "JakeWard98/qbitread"). Docker registry refs must be fully lowercase,
       # so we convert once here and use IMAGE_NAME for all subsequent steps.
       - name: Set lowercase image name
         run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> $GITHUB_ENV
 
-      # ── 2. Checkout ────────────────────────────────────────────────────────
+      # ── Checkout ────────────────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
         with:
           persist-credentials: false
 
-      # ── 2. QEMU for cross-platform emulation ───────────────────────────────
-      # Allows the amd64 runner to build ARM64 images via software emulation.
-      # The binfmt image runs privileged on the runner and installs the
-      # emulator every arm64 build step runs under, so it is pinned by digest
-      # like the actions (the action's default is the floating :latest).
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
-        with:
-          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-
-      # ── 3. Docker Buildx ───────────────────────────────────────────────────
-      # Required for multi-platform builds and registry-based layer caching.
+      # ── Docker Buildx ───────────────────────────────────────────────────
       # BuildKit runs every build step and pushes with the GHCR credentials,
       # so its image is pinned by digest too (buildx defaults to the floating
       # moby/buildkit:buildx-stable-1).
@@ -52,7 +53,7 @@ jobs:
         with:
           driver-opts: image=docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
 
-      # ── 4. Log in to GHCR ─────────────────────────────────────────────────
+      # ── Log in to GHCR ─────────────────────────────────────────────────
       # Uses the auto-injected GITHUB_TOKEN — no manual secrets required.
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
@@ -61,7 +62,68 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # ── 5. Extract Docker metadata ─────────────────────────────────────────
+      - name: Extract Docker labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
+      # ── Build and push ─────────────────────────────────────────────────────
+      # no-cache and pull: every release compiles from scratch with the current
+      # Rust toolchain image, musl and CA certificates. A cached layer would
+      # silently ship old ones.
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+          pull: true
+          no-cache: true
+
+      - name: Pass the digest on
+        id: digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "$ARCH=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  # Only once both platforms have built: join them into one image and tag it.
+  publish:
+    name: Publish multi-platform image
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── Lowercase image name ────────────────────────────────────────────
+      # github.repository preserves the owner's original casing (e.g.
+      # "JakeWard98/qbitread"). Docker registry refs must be fully lowercase,
+      # so we convert once here and use IMAGE_NAME for all subsequent steps.
+      - name: Set lowercase image name
+        run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> $GITHUB_ENV
+
+      # ── Docker Buildx ───────────────────────────────────────────────────
+      # BuildKit runs every build step and pushes with the GHCR credentials,
+      # so its image is pinned by digest too (buildx defaults to the floating
+      # moby/buildkit:buildx-stable-1).
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        with:
+          driver-opts: image=docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      # ── Log in to GHCR ─────────────────────────────────────────────────
+      # Uses the auto-injected GITHUB_TOKEN — no manual secrets required.
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── Extract Docker metadata ─────────────────────────────────────────
       # Given a stable release tag of v1.2.3, this generates:
       #   ghcr.io/jakeward98/qbitread:1.2.3
       #   ghcr.io/jakeward98/qbitread:1.2
@@ -85,35 +147,16 @@ jobs:
             type=semver,pattern={{major}}
             type=raw,value=beta,enable=${{ github.event.release.prerelease }}
 
-      # ── 6. Build and push ──────────────────────────────────────────────────
-      # Registry cache (type=registry, mode=max) is used instead of type=gha
-      # because concurrent multi-platform builds write cache layers in parallel;
-      # the GHA cache backend cannot handle concurrent writes from multiple
-      # platforms. The registry backend stores cache manifests in GHCR alongside
-      # the image and handles this correctly.
-      # no-cache-filters: the Dockerfile's `runtime` stage runs
-      # `apt-get upgrade` for Debian security fixes, which a cached layer from
-      # an earlier release would skip. That stage only copies the prebuilt
-      # venv and app files, so rebuilding it every time is cheap; the builder
-      # stage (pip install) still comes from the cache.
-      - name: Build and push Docker image
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: .
-          file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
-          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache,mode=max
-          no-cache-filters: runtime
-
-      # ── 7. Print image digest ──────────────────────────────────────────────
-      # The sha256 digest is the immutable identifier for this exact build.
-      # Useful for pinning in production deployments and for audit trails.
-      - name: Print image digest
+      # ── Tag ────────────────────────────────────────────────────────────────
+      # The printed sha256 digest is the immutable identifier for this release.
+      - name: Create and push the multi-platform tags
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: echo "Image digest $DIGEST"
+          TAGS: ${{ steps.meta.outputs.tags }}
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: |
+          image="$REGISTRY/$IMAGE_NAME"
+          args=()
+          while read -r tag; do args+=(--tag "$tag"); done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$image@$AMD64" "$image@$ARM64"
+          docker buildx imagetools inspect "$(head -n1 <<< "$TAGS")"

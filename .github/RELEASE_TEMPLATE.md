@@ -30,7 +30,6 @@ pushes the following tags to `ghcr.io/jakeward98/qbitread`:
 | `1`           | Latest minor+patch for this major version  |
 | `latest`      | Most recently published stable release     |
 | `beta`        | Most recently published pre-release        |
-| `buildcache`  | Internal layer cache — do not use directly |
 
 The same rules apply to pre-v1 versions. For `v0.0.1` the tags are
 `0.0.1`, `0.0`, `0`, and `latest`.
