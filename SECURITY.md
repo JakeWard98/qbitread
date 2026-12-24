@@ -36,7 +36,7 @@ single qBittorrent instance behind a trusted reverse proxy.
   panel exposes the creds to the admin browser for IP-ban recovery.
 - **Credentials in the log.** A `user:password@` in `QBIT_HOST` (sent as
   HTTP Basic auth) is masked in the startup line. Upstream errors are
-  logged without the URL, and httpx's per-request log lines are off. A
+  logged without the URL. A
   malformed `QBIT_HOST`, or one without `http://` or `https://`, stops
   startup with an error that does not repeat it.
 - **Session hijacking.** JWTs live in `HttpOnly; SameSite=Strict` cookies. The
@@ -49,14 +49,13 @@ single qBittorrent instance behind a trusted reverse proxy.
   cost factor of 12 protects against offline cracking if the DB leaks.
 - **User enumeration.** Login response timing is constant whether the username
   exists or not (bcrypt verification always runs against a dummy hash).
-- **SQL injection.** All SQL is parameterised via `aiosqlite`.
+- **SQL injection.** All SQL uses bound parameters.
 - **SQLite full-text-search (FTS5) bugs.** SQLite's FTS5 extension has had
-  several memory-safety bugs that can run code (CVSS up to 8.5), some with
-  no fixed Debian package yet. They need a full-text table, which qBitRead
-  never creates. Every database connection refuses to create one, attach
-  another database file or rewrite the schema. It also refuses to open a
-  database that already contains one, as such a file has been tampered
-  with.
+  several memory-safety bugs that can run code (CVSS up to 8.5). qBitRead
+  compiles SQLite without it. As a second layer, every database connection
+  refuses to create a virtual table, attach another database file or
+  rewrite the schema, and refuses to open a database that already contains
+  a virtual table, as such a file has been tampered with.
 - **XSS in the dashboard.** All user-controlled strings are rendered via
   `textContent` or an `escHtml()` helper that is safe in both text and
   quoted-attribute contexts; CSP is `script-src 'self'` with
@@ -84,22 +83,19 @@ single qBittorrent instance behind a trusted reverse proxy.
   1 second and then dropped. A logged-in user opening many parallel
   requests cannot multiply load on qBit.
 - **Slow-reading clients pinning memory.** `/api/torrents` streams its
-  body in 64 KiB chunks under uvicorn's write flow control, and lets one
-  account have at most 4 multi-chunk sends in progress (more get 429). A
-  send still unfinished after 60 seconds is abandoned and its body
-  released, but it keeps its slot until the client disconnects, even if
-  the request carried a body the server never read. A client
-  that stops reading therefore pins at most 4 of the account's rendered
-  bodies, for at most a minute, and at most 4 stuck connections, each
-  holding a few hundred KiB of already-queued chunks until the client goes
-  away. uvicorn has no write timeout, so a reverse proxy that buffers
-  responses (nginx's default `proxy_buffering on`) is the full mitigation.
+  body in 64 KiB chunks, and lets one account have at most 4 multi-chunk
+  sends in progress (more get 429). A send still unfinished after 60
+  seconds has its connection closed, which frees its memory and its slot.
+  So does any connection whose client accepts no data for 60 seconds.
+- **Slow-sending clients.** Request headers must arrive within 75 seconds
+  and a body within 30.
 - **Resurrected bootstrap admin.** `ADMIN_PASSWORD` only creates the admin
   on an empty install. An admin account another admin deleted stays
   deleted across restarts.
 - **Privilege escalation inside the container.** The app runs as non-root,
-  and the image has no setuid/setgid binaries, so bugs that need one
-  (glibc's setuid-environment flaws, for example) have nothing to target.
+  and the image holds nothing but the binary and the CA certificates: no
+  shell, interpreter, package manager or setuid program for an attacker to
+  use.
 
 ### What qBitRead does **not** defend against
 
@@ -132,16 +128,12 @@ single qBittorrent instance behind a trusted reverse proxy.
 - Leave `ENABLE_BROWSER_AUTH` at its default `false` unless you actively need
   IP-ban recovery from your browser's IP.
 - Configure `TRUSTED_PROXIES` so rate limiting counts the real client IP.
-  If you run uvicorn yourself rather than the image, keep
-  `--no-proxy-headers` on its command line. Otherwise uvicorn trusts
-  `X-Forwarded-For` from loopback on its own.
 - Back up the `/app/data` volume (contains `qbitread.db` and `.secret_key`)
   before upgrades.
-- Update to new releases. Each release build applies the Debian security
-  updates available that day (OpenSSL and glibc included), and fails rather
-  than ship without them, so an older image keeps whatever OS packages were
-  current when it was built.
+- Update to new releases. The image has no OS packages to patch, but the
+  libraries compiled into the binary (TLS, SQLite, the HTTP stack) are only
+  updated by a new release.
 - Keep `no-new-privileges` and `cap_drop: [ALL]` from the shipped compose
-  files. The image already has no setuid/setgid binaries, but those options
-  also cover anything mounted into the container.
+  files. The image has no setuid programs, but those options also cover
+  anything mounted into the container.
 - Rotate operator passwords periodically via the admin panel.

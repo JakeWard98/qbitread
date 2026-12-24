@@ -1,0 +1,6 @@
+# Compile the bundled SQLite without its virtual-table extensions. FTS5 keeps
+# getting code-execution CVEs and qbitread uses none of them. libsqlite3-sys
+# turns them on by default; these flags come after its own, so they win.
+# src/database.rs has a test that fails if they stop taking effect.
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION"

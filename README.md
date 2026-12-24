@@ -1,6 +1,6 @@
 <div align="center">
   
-[![CodeQL](https://img.shields.io/github/actions/workflow/status/JakeWard98/qbitread/github-code-scanning/codeql?label=CodeQL&logo=github&logoColor=white)](https://github.com/JakeWard98/qbitread/actions/workflows/github-code-scanning/codeql) ![GitHub Release](https://img.shields.io/github/v/release/JakeWard98/qBitRead?color=purple&label=Release&logo=github&logoColor=white) ![GitHub License](https://img.shields.io/github/license/JakeWard98/qBitRead?label=License) ![Image Size](https://img.shields.io/badge/Image%20Size-131.1MB-blue?logo=docker&logoColor=white) ![Tech Stack](https://img.shields.io/badge/Tech%20Stack-Python%20%7C%20HTML%20%7C%20CSS%20%7C%20JavaScript-blue?color=orange&logo=python&logoColor=white)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/JakeWard98/qbitread/github-code-scanning/codeql?label=CodeQL&logo=github&logoColor=white)](https://github.com/JakeWard98/qbitread/actions/workflows/github-code-scanning/codeql) ![GitHub Release](https://img.shields.io/github/v/release/JakeWard98/qBitRead?color=purple&label=Release&logo=github&logoColor=white) ![GitHub License](https://img.shields.io/github/license/JakeWard98/qBitRead?label=License) ![Image Size](https://img.shields.io/badge/Image%20Size-12MB-blue?logo=docker&logoColor=white) ![Tech Stack](https://img.shields.io/badge/Tech%20Stack-Rust%20%7C%20HTML%20%7C%20CSS%20%7C%20JavaScript-blue?color=orange&logo=rust&logoColor=white)
 
 </div>
 
@@ -54,10 +54,10 @@ A lightweight, read-only Docker web app for monitoring your qBittorrent instance
 ```mermaid
 flowchart TB
     UI["Browser (same-origin)<br/>Dashboard · Login · Admin · Setup"]
-    MW["FastAPI middleware<br/>SecurityHeaders → RateLimit → CSRF → BodySizeLimit"]
-    AuthR["auth/router.py — /api/auth/* (JWT + bcrypt)"]
-    QbitR["qbit/router.py — /api/torrents · /api/transfer · /api/qbit/*"]
-    Client["qbit/client.py — httpx + circuit breaker"]
+    MW["web.rs guard<br/>security headers · rate limit → CSRF → body size"]
+    AuthR["auth.rs — /api/auth/* (JWT + bcrypt)"]
+    QbitR["qbit.rs — /api/torrents · /api/transfer · /api/qbit/*"]
+    Client["QBitClient — reqwest + circuit breaker"]
     DB[("qbitread.db<br/>/app/data")]
     Key[".secret_key"]
     Qbit[("qBittorrent Web API")]
@@ -71,7 +71,7 @@ flowchart TB
     Client -- "server-side creds" --> Qbit
 ```
 
-The backend is the only component that communicates with qBittorrent. The browser never talks to qBittorrent directly — all requests are proxied through authenticated FastAPI endpoints.
+The backend is the only component that communicates with qBittorrent. The browser never talks to qBittorrent directly — all requests are proxied through authenticated endpoints.
 
 ## Quick Start
 
@@ -101,6 +101,24 @@ docker pull ghcr.io/jakeward98/qbitread:latest
 ```
 
 The `/app/data` volume holds two files: `qbitread.db` (SQLite database with all users) and `.secret_key` (auto-generated JWT signing key). Back up this volume before upgrading or migrating.
+
+### Upgrading from the Python version
+
+The backend was rewritten in Rust. Your volume, accounts, passwords, settings and even open sessions carry over, and you can go back to the Python image on the same volume. In your compose file or Portainer stack:
+
+1. **Change the health check.** The image no longer contains Python, so the old check would mark the container unhealthy. Use the line below, or delete the `healthcheck:` section, as the image has the same check built in:
+
+   ```yaml
+   healthcheck:
+     test: ["CMD", "/qbitread", "healthcheck"]
+   ```
+
+2. Remove any `command:` or `entrypoint:` override that runs `uvicorn`. To listen on another address or port, set `LISTEN_ADDR` (default `0.0.0.0:8000`). uvicorn's `--root-path` has no equivalent.
+3. There is no shell in the image, so `docker exec ... sh` does not work. Use `docker logs`.
+
+If `QBIT_HOST` is `https://` with a certificate from your own CA, mount that CA's certificate and point `SSL_CERT_FILE` at it, as before. A self-signed certificate that is itself marked as a CA (what a plain `openssl req -x509` makes) is no longer accepted as the server's certificate: sign one with a CA, or use `http://` on the Docker network.
+
+A few invalid settings now stop startup instead of being accepted: `JWT_EXPIRY_MINUTES` below 1, a negative `LOGIN_RATE_LIMIT` or `REFRESH_RATE`, and a `QBIT_HOST` with an unencoded `@` after the host.
 
 ### Tags
 
@@ -138,6 +156,7 @@ Pre-releases do **not** update `latest`.
 | `JWT_ALGORITHM` | No | `HS256` | JWT signing algorithm: `HS256`, `HS384` or `HS512`. Any other value stops startup with a config error |
 | `LOGIN_RATE_LIMIT` | No | `5` | Max login attempts per minute per IP |
 | `TRUSTED_PROXIES` | No | — | Comma-separated list of trusted reverse proxy IPs or CIDRs (e.g. `10.0.0.1,172.18.0.0/16`; a JSON array also works). Ensures rate limiting counts the real client IP, not the proxy. Host names are not supported, and a malformed entry stops startup with a config error |
+| `LISTEN_ADDR` | No | `0.0.0.0:8000` | Address and port to listen on inside the container. Rarely needed: change the published port instead |
 | `REFRESH_RATE` | No | `5` | Dashboard polling interval in seconds on first run (range: 2–300). Once set, the admin panel value takes precedence — this env var only seeds the default for new deployments |
 | `ENABLE_BROWSER_AUTH` | No | `false` | Opt-in admin feature that returns qBit credentials to the browser so an admin can trigger a login from their own IP (helps resolve qBit IP bans). When `false` (the default) `/api/qbit/browser-auth-creds` returns 404 and the form is hidden. Enabling this means the qBit credentials leave the server |
 
@@ -185,7 +204,7 @@ server {
 }
 ```
 
-If your reverse proxy runs on a different IP from the container, set `TRUSTED_PROXIES` to its IP so rate limiting uses the real client IP rather than the proxy IP. qBitRead then uses the right-most `X-Forwarded-For` entry your proxies did not add, so a client cannot dodge the limit by sending its own header. `X-Forwarded-For` is never trusted from any other peer, loopback included: if you run uvicorn directly (no Docker) behind a proxy on the same host, set `TRUSTED_PROXIES=127.0.0.1,::1` and keep `--no-proxy-headers` on the uvicorn command line.
+If your reverse proxy runs on a different IP from the container, set `TRUSTED_PROXIES` to its IP so rate limiting uses the real client IP rather than the proxy IP. qBitRead then uses the right-most `X-Forwarded-For` entry your proxies did not add, so a client cannot dodge the limit by sending its own header. `X-Forwarded-For` is never trusted from any other peer, loopback included: if you run qBitRead without Docker behind a proxy on the same host, set `TRUSTED_PROXIES=127.0.0.1,::1`.
 
 ## Security
 
@@ -195,10 +214,11 @@ If your reverse proxy runs on a different IP from the container, set `TRUSTED_PR
 - **Password policy** — enforced on all new accounts; weak existing passwords are flagged
 - **Security headers** — CSP, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy, and `Cache-Control: no-store` on every API response so a CDN or shared cache never stores one user's data
 - **Credential isolation** — by default, qBittorrent credentials exist only on the server and are never sent to the browser or written to the log. The opt-in `ENABLE_BROWSER_AUTH` feature is the one documented exception
-- **Non-root container** — runs as `appuser` with no login shell
-- **Patched base image** — each release build applies the Debian security updates available that day, even when the `python:3.12-slim` tag is behind. The build fails rather than ship without them if the Debian mirror cannot be reached
-- **No setuid binaries** — the image has no setuid/setgid programs (`su`, `mount`, `passwd` and the like), even when run without `no-new-privileges`
-- **Locked-down SQLite** — database connections cannot create full-text-search (FTS5) or other virtual tables, attach other database files, or rewrite the schema, and a database file that already holds a virtual table is refused. This keeps SQLite's FTS5 bugs unreachable
+- **Almost nothing in the image** — one static binary and the CA certificates. No shell, package manager, language runtime, system libraries or setuid programs
+- **Non-root container** — runs as uid 999 and works with a read-only root filesystem and no capabilities
+- **Memory-safe backend** — written in Rust with `unsafe` code forbidden in the project itself. SQLite and the cryptography library (aws-lc) are still C underneath
+- **Locked-down SQLite** — compiled without full-text search (FTS5) and other virtual-table extensions. Connections also cannot create virtual tables, attach other database files or rewrite the schema, and a database file that already holds a virtual table is refused
+- **Audited dependencies** — CI checks every locked dependency against the RustSec advisory database on each pull request and weekly
 - **Auto-generated secrets** — `SECRET_KEY` created and persisted on first run if not provided
 
 ## Troubleshooting
@@ -220,22 +240,36 @@ This means your browser or CDN is still serving a cached, pre-upgrade `app.js`. 
 
 ## Development
 
+Needs a current stable Rust and a C compiler. The pages in `templates/` and `static/` are compiled into the binary, so restart after changing them.
+
 ```bash
-pip install -r requirements.txt
 export QBIT_HOST=http://localhost:8080
 export QBIT_PASSWORD=changeme
 export ADMIN_PASSWORD='Dev-Passw0rd!'
 export SECURE_COOKIES=false
 export DATABASE_PATH=./data/qbitread.db   # default /app/data is for the container
-uvicorn app.main:app --reload --port 8000 --no-proxy-headers
+export LISTEN_ADDR=127.0.0.1:8000
+cargo run
+```
+
+```bash
+cargo test                          # unit tests and black-box HTTP tests
+docker build -t qbitread:test . && tests/image.sh qbitread:test
+```
+
+The HTTP tests start a real server against a fake qBittorrent. They were first written against the previous Python backend, which stays in `app/` until the Rust version has had a beta release. To run them against it, and to test moving a data directory between the two:
+
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
+QBITREAD_TEST_CMD=".venv/bin/uvicorn app.main:app --port {port} --no-proxy-headers" cargo test --test http
 ```
 
 ## Tech Stack
 
-- **Backend** — Python 3.12, FastAPI, Uvicorn
+- **Backend** — Rust, axum on hyper/tokio
 - **Frontend** — Vanilla JavaScript, HTML5, CSS3 (no frameworks, no build step)
-- **Database** — SQLite via aiosqlite (raw async queries, no ORM)
-- **HTTP Client** — httpx (async)
-- **Auth** — PyJWT + bcrypt
-- **Container** — Docker multi-stage build
+- **Database** — SQLite via rusqlite (raw SQL, no ORM)
+- **HTTP Client** — reqwest with rustls
+- **Auth** — HMAC-signed JWT + bcrypt
+- **Container** — static binary on an empty (`scratch`) image
 - **CI/CD** — GitHub Actions to GitHub Container Registry

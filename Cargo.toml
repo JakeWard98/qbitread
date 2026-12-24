@@ -1,0 +1,46 @@
+[package]
+name = "qbitread"
+version = "0.0.0"  # releases are versioned by git tag
+edition = "2024"
+license-file = "LICENSE"
+publish = false
+
+# Every dependency here is one more thing to patch. Prefer a few lines of std
+# over a new crate, and keep default features off unless they are used.
+[dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+axum = { version = "0.8", default-features = false, features = ["json"] }
+base64 = "0.22"
+bcrypt = "0.19"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.4"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service", "server-graceful"] }
+ipnet = "2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "signal", "sync"] }
+url = "2"
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "query", "form", "json"] }
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+tokio = { version = "1", features = ["macros", "io-util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+overflow-checks = true
+
+# bcrypt at cost 12 takes seconds unoptimised, on every login in the tests.
+[profile.dev.package."*"]
+opt-level = 2

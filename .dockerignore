@@ -1,88 +1,9 @@
-# Version control
-.git
-.gitignore
-
-# Environment & secrets
-.env
-.env.*
-.envrc
-.secret_key
-**/.secret_key
-**/*.pem
-**/*.key
-**/*.p12
-**/*.pfx
-
-# Python
-__pycache__
-**/__pycache__
-*.py[cod]
-*.so
-
-# Virtual environments
-.venv
-venv/
-env/
-ENV/
-
-# Type checking & linting
-.mypy_cache
-.ruff_cache
-.pytype
-.pyre
-
-# Testing & coverage
-tests/
-test/
-.pytest_cache
-.coverage
-.coverage.*
-htmlcov/
-.tox
-.nox
-
-# Distribution / packaging
-dist/
-build/
-*.egg-info/
-*.egg
-
-# Documentation & metadata (README screenshots included)
-*.md
-LICENSE
-docs/
-
-# Docker files (an override may hold real credentials)
-Dockerfile
-docker-compose*.yml
-docker-compose*.yaml
-compose*.yml
-compose*.yaml
-
-# CI/CD
-.github/
-
-# Runtime data
-data/
-*.db
-*.sqlite
-*.sqlite3
-*.db-journal
-*.db-wal
-*.db-shm
-*.sqlite-journal
-*.sqlite3-journal
-*.sqlite-wal
-*.sqlite-shm
-*.sqlite3-wal
-*.sqlite3-shm
-*.log
-
-# IDE & OS
-.vscode/
-.idea/
-.claude/
-*.swp
-*~
-.DS_Store
-Thumbs.db
+# Send only what the Dockerfile copies. Everything else, secrets and data
+# included, stays out of the build.
+*
+!.cargo
+!Cargo.toml
+!Cargo.lock
+!src
+!templates
+!static

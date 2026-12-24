@@ -14,8 +14,6 @@ services:
     restart: unless-stopped
     # Hardening: the app only writes to /app/data (the volume).
     read_only: true
-    tmpfs:
-      - /tmp
     cap_drop:
       - ALL
     security_opt:
@@ -27,7 +25,7 @@ services:
       - QBIT_USERNAME=admin
       - QBIT_PASSWORD=CHANGE_ME_TO_A_STRONG_PASSWORD   # REQUIRED: change before use
       # SECRET_KEY is auto-generated if omitted. To set one, use the output of:
-      #   python -c "import secrets; print(secrets.token_hex(32))"
+      #   openssl rand -hex 32
       # - SECRET_KEY=
       # Admin credentials (recommended). If omitted, a setup wizard runs on first visit.
       - ADMIN_USERNAME=admin
@@ -38,7 +36,7 @@ services:
     volumes:
       - qbitread_data:/app/data
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/login', timeout=3).status == 200 else 1)"]
+      test: ["CMD", "/qbitread", "healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
