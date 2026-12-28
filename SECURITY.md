@@ -47,6 +47,10 @@ single qBittorrent instance behind a trusted reverse proxy.
 - **Password brute force.** Login is rate-limited to `LOGIN_RATE_LIMIT`
   attempts per minute per IP (sliding window). Bcrypt hashing with a pinned
   cost factor of 12 protects against offline cracking if the DB leaks.
+  A request path with a control character (such as `%0A`) is refused with
+  404 before routing, so a spelling like `/api/auth/login%0A` can never reach
+  the login route without being counted (images built before the 2026-12-28
+  audit, v1.7.7 included, ship starlette 1.10.0, whose router accepted it).
 - **User enumeration.** Login response timing is constant whether the username
   exists or not (bcrypt verification always runs against a dummy hash).
 - **SQL injection.** All SQL is parameterised via `aiosqlite`.

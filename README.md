@@ -191,7 +191,7 @@ If your reverse proxy runs on a different IP from the container, set `TRUSTED_PR
 
 - **JWT cookies** — HTTP-only, SameSite=Strict, Secure flag when behind HTTPS
 - **CSRF protection** — double-submit cookie pattern on all mutating requests
-- **Rate limiting** — 5 login attempts per minute per IP
+- **Rate limiting** — 5 login attempts per minute per IP. Paths with control characters (such as `%0A`) are refused, so no alternative spelling of the login URL escapes the limit
 - **Password policy** — enforced on all new accounts; weak existing passwords are flagged
 - **Security headers** — CSP, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy, and `Cache-Control: no-store` on every API response so a CDN or shared cache never stores one user's data
 - **Credential isolation** — by default, qBittorrent credentials exist only on the server and are never sent to the browser or written to the log. The opt-in `ENABLE_BROWSER_AUTH` feature is the one documented exception

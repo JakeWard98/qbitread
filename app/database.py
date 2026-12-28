@@ -43,12 +43,12 @@ CREATE TABLE IF NOT EXISTS revoked_tokens (
 
 
 # SQLite's FTS5 full-text extension keeps having memory-safety bugs that can
-# run code (CVE-2026-119373, CVE-2026-119374, CVE-2026-154739, CVE-2026-154740;
-# CVSS 4.0 8.5). Debian has no fixed libsqlite3 yet, and qbitread never uses
-# full-text search. Reaching FTS5 code needs a virtual table, which an attacker
-# gets either by running SQL (CREATE VIRTUAL TABLE, ATTACH, or writing the
-# schema or raw pages) or by planting a crafted database file. Every
-# connection blocks both ways in.
+# run code (CVE-2026-119373, CVE-2026-119374, CVE-2026-154739, CVE-2026-154740,
+# CVE-2026-159452; CVSS 4.0 8.5). Debian has no fixed libsqlite3 yet, and
+# qbitread never uses full-text search. Reaching FTS5 code needs a virtual
+# table, which an attacker gets either by running SQL (CREATE VIRTUAL TABLE,
+# ATTACH, or writing the schema or raw pages) or by planting a crafted
+# database file. Every connection blocks both ways in.
 _DENIED_ACTIONS = frozenset({
     sqlite3.SQLITE_CREATE_VTABLE,
     sqlite3.SQLITE_DROP_VTABLE,

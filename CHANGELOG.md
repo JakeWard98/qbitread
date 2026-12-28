@@ -8,6 +8,152 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **2026-12-28 security audit — 1 Moderate fix (login rate-limit bypass via
+  a trailing `%0A`), new starlette and python-dotenv floors, SQLite
+  CVE-2026-159452 (CVSS 4.0 8.5) confirmed blocked, dependency and image scan,
+  housekeeping.**
+  Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs
+  still return 403 to the audit environment, secret scanning is still
+  blocked, and the repository has no security advisories. CodeQL's last run
+  (the 2026-12-26 scheduled run on `main`) passed. The manual check:
+  - `pip-audit` on `requirements.txt` and on the resolved 21-package tree
+    (Python 3.12): 0 findings.
+  - The OSV PyPI database (snapshot of 2026-12-27), matched against every
+    resolved version: no advisory, and none published or changed since the
+    2026-12-21 audit.
+  - **Repository advisories not yet in those feeds.** The release notes of
+    every new upstream version were read. Two projects have published
+    advisories on GitHub that pip-audit and OSV do not list yet:
+    - starlette (2026-12-18/19): GHSA-r9ph-x68w-rx5r / CVE-2026-155940
+      (Moderate, 4.8; fixed 1.11.1), which was reachable here (entry
+      below). Also GHSA-g2cf-gvmv-xqv6 / CVE-2026-155725 (High, 7.5;
+      multipart `charset=punycode` DoS; fixed 1.11.0), GHSA-c375-xmjr-3hg8
+      / CVE-2026-156195 (Moderate, 5.9; backtracking on routes with several
+      parameters in one segment; fixed 1.11.2) and GHSA-x93w-7jmp-whwp /
+      CVE-2026-152758 (Low, 3.7; Windows-only StaticFiles ADS; fixed
+      1.11.2). None of those three is reachable. No route parses a form,
+      and a 30 KB multipart field name sent with `charset=punycode` got 422
+      in 13 ms on starlette 1.10.0. Every route has at most one parameter
+      per segment, and the image is Linux.
+    - python-dotenv 1.2.5 (2026-12-26): GHSA-3f4c-pq79-c39p /
+      CVE-2026-142609 (High, 7.3; affects 0.21.0–1.2.4). `dotenv list
+      --format=shell|export` prints keys unquoted, so a crafted `.env` key
+      runs shell commands when the output is `eval`'d. Not reachable:
+      qbitread never runs the `dotenv` CLI. The image does ship it
+      (`/venv/bin/dotenv`, and `click` is installed for uvicorn).
+  - The Rust lockfiles of the compiled wheels (`bcrypt` 5.1.0,
+    `pydantic-core` 2.50.5; 129 crates), matched against the OSV crates.io
+    database: the same five advisories as last week (`serde_json` 1.0.151
+    ×3, `url` 2.5.8, `ctutils` 0.4.2), none reachable. Nothing new, and
+    neither package has a new release.
+  - The base image's `dpkg` list, matched against the OSV Debian database
+    (snapshot of 2026-12-28). The `python:3.12-slim` tag is unchanged
+    (digest `sha256:df5f432e…`, built 2026-12-19, CPython 3.12.16, Debian
+    13.8). No advisory has a fix newer than what is installed. Since
+    2026-12-10, the only DSA for an installed package is DSA-6714-1
+    (shadow), whose fixed version the tag already carries. New unfixed CVEs:
+    - **SQLite: 28 CVEs published 2026-12-21..24** (CVE-2026-156327..156335,
+      -159445..159460, -159502..159504). The highest is **CVE-2026-159452**
+      (CVSS 4.0 8.5), a heap overflow in `fts5PoslistFilterCallback()` from
+      a malformed FTS5 index. It needs an FTS5 table, which the #92
+      hardening blocks. That hardening was re-tested against the image's
+      `libsqlite3.so.0.8.6` (3.46.1-7+deb13u2):
+      - it denies `CREATE VIRTUAL TABLE` with FTS5 (including in `temp`),
+        FTS4 or R-Tree, `ATTACH`, `writable_schema` edits and `sqlite_dbpage`
+        writes;
+      - it refuses a planted FTS5 `users` table at open, with only
+        `PRAGMA table_list` run.
+
+      That also covers the other virtual-table bugs: FTS5 (-156330,
+      -159458, -159504), FTS3/4 (-156333, -156334) and R-Tree (-156328).
+      Most of the rest are in code Debian's library does not include:
+      - `ext/misc` and shell code: `sha1`, `decimal`, `ieee754`, `regexp`,
+        `zipfile`, `diskused`, `.recover`, `.expert`, `qrf`. Probed: each
+        is "no such function/module".
+      - Compile options Debian does not set: HIDDEN_COLUMNS,
+        SORTER_REFERENCES, RBU, kvvfs.
+      - The session C API, which Python never calls.
+
+      The core-SQL ones are DoS crashes that need the attacker's own SQL or
+      a planted database file. They are -156329 (`VACUUM`, which qbitread
+      never runs), -159451 (chained generated columns), -159502 (chained
+      views) and -159453 (multi-database commit, which needs `ATTACH`). A
+      planted file means write access to the data volume, which already
+      gives full control of the accounts. No change.
+    - OpenSSL CVE-2026-120664 (CVSS 3.1 7.5, 2026-12-22): an invalid RFC
+      3779 extension makes path validation slow, but only when the verify
+      callback accepts errors. Python's `ssl`, which httpx uses, installs
+      no such callback. Not reachable.
+  - The OSV GitHub Actions database for the six workflow actions, and the
+    OSV Go database for the pinned BuildKit v0.35.1: no advisory.
+  - The image itself could not be built here: `deb.debian.org` is not
+    reachable from the audit environment. The runtime stage's
+    `apt-get update --error-on=any` stopped the build (exit 100) instead of
+    shipping stale packages, as designed (#90).
+  - A review of the backend's path matching and request parsing against the
+    upstream changes above, then an end-to-end run on a live instance. The
+    code is unchanged since the 2026-12-21 review.
+
+  Nothing is Critical, High or Low.
+  - **Moderate: `POST /api/auth/login%0A` bypassed the login rate limit
+    (GHSA-r9ph-x68w-rx5r / CVE-2026-155940).**
+    - starlette before 1.11.1 anchors its route patterns with `$`. In
+      Python, `$` also matches before a trailing `\n`, and uvicorn decodes
+      `%0A` into the path. So `/api/auth/login\n` ran the login route.
+      `RateLimitMiddleware` limits only an exact `_route_path` match, so it
+      never counted those requests. CSRF does not stop a script: it sets
+      its own `csrf_token` cookie and a matching `X-CSRF-Token` header.
+    - Reproduced on starlette 1.10.0 against a running instance. 8 wrong
+      passwords in a row all got 401 (never 429), the right password
+      returned an admin session, and the plain path still hit 429 after 5.
+    - The resolved tree already has starlette 1.11.2 (404). But the floor
+      was `>=1.3.1`, and every image built before 2026-12-18 has a starlette
+      older than 1.11.1. That includes v1.7.7, built on 2026-11-30 when
+      1.10.0 was the newest release. Online password guessing was limited
+      only by bcrypt's speed.
+    - The fix:
+      - The starlette floor is now `>=1.11.2`, which closes all four
+        starlette advisories.
+      - `RateLimitMiddleware` answers 404 to any path with an ASCII control
+        character, before routing. That holds whatever starlette a stale
+        build resolves.
+    - Tested on starlette 1.10.0 and 1.11.2:
+      - `%0A`, `%0D`, `%00`, `%09`, `%7F`, `%0A%0A` and `x%0A` variants of
+        the login path, and `/static/css/style.css%0A`, all get 404. The
+        404 carries the security headers and `no-store`.
+      - The plain login still gets 429 on the 6th attempt.
+      - Login, `/me`, the page routes, static files, user create (403
+        without CSRF), role change, delete, refresh-rate read/write and
+        logout with revocation all still work.
+  - **python-dotenv floor `>=1.2.5`** (GHSA-3f4c-pq79-c39p, above). It is
+    a transitive dependency (pydantic-settings asks only for `>=1.2.2`).
+    Without the floor, a stale resolve or the GHCR builder-stage cache could
+    ship 1.2.4.
+  - **Reviewed, no change:**
+    - `fastapi` stays at 0.141.1. 0.168.4/0.168.5 (2026-12-21/25) fix
+      router `repr()` and speed up routing. 0.169.0/0.169.1 (2026-12-27)
+      add MCP support and validate single parameters in Pydantic string
+      mode. No advisory, and they still require `opentelemetry-api`.
+      0.141.1 accepts starlette 1.11.x (it asks for `>=0.46.0`).
+    - `uvicorn` 0.55.0, `httpx` 0.28.1 and `PyJWT` 2.15.0 stay, as before.
+      None has a new release or advisory.
+    - The app's own regexes. pydantic's `pattern` (Rust `regex`) rejects
+      `admin\n` as a username. `_CSP_ORIGIN_RE` and `_USERINFO_RE` only see
+      operator config, after `urlsplit()` has removed newlines.
+  - **Housekeeping:**
+    - `.gitignore` and `.dockerignore` now ignore backup copies of the
+      database (`*.db.bak`, `*.db.backup`, `*.db.old`, `*.sqlite.bak`,
+      `*.sqlite3.bak`) and of the signing key (`.secret_key.*`). Those
+      copies hold the same bcrypt hashes and JWT key, and none of the
+      existing patterns matched them.
+    - The `requirements.txt` notes cover the releases above.
+    - CLAUDE.md, SECURITY.md and README document the control-character
+      refusal. CLAUDE.md and `app/database.py` add CVE-2026-159452 to the
+      FTS5 list.
+  - **Release note:** the latest release is still v1.7.7 (2026-11-30). Its
+    image predates #88, #90, #92 and this entry: it has OpenSSL 3.5.9, glibc
+    2.41-12+deb13u5, no SQLite hardening and a starlette older than 1.11.1
+    (the `%0A` bypass above). Publish a release to ship the fixes.
 - **2026-12-21 security audit — 2 Info hardening fixes, dependency and image
   scan, housekeeping.**
   Scheduled weekly audit. GitHub's Dependabot and code-scanning alert APIs

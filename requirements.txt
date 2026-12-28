@@ -1,4 +1,4 @@
-# Held at 0.141.1: 0.142.0..0.168.3 carry no security fixes, and 0.142.0+
+# Held at 0.141.1: 0.142.0..0.169.1 carry no security fixes, and 0.142.0+
 # adds a hard opentelemetry-api dependency (see CHANGELOG, 2026-10-28 audit).
 # 0.164.0/0.165.0 add opt-in request-body and form-parsing limits; qbitread
 # already caps bodies at 64 KiB (BodySizeLimitMiddleware) and parses no forms.
@@ -6,6 +6,11 @@
 # 0.166.0..0.168.0 (2026-12-09..11) add lifespan-scoped, Annotated-alias and
 # context-manager dependencies; features only. 0.168.1..0.168.3 (2026-12-14..17)
 # only fix the per-dependency concurrency limit those releases added.
+# 0.168.4/0.168.5 (2026-12-21/25) fix router repr/equality and speed up
+# routing; 0.169.0 (2026-12-27) adds MCP support (app.mcp(), FastMCP), and
+# 0.169.1 validates single request parameters in Pydantic string mode. No
+# advisory. The starlette trailing-%0A fix is taken through the starlette
+# floor below, which 0.141.1 accepts (it asks for starlette>=0.46.0).
 fastapi==0.141.1
 # Security floor 1.3.1 — closes the 2026-05/06 Starlette advisories:
 #   GHSA-86qp-5c8j-p5mr / CVE-2026-48710 — Host header poisons request.url.path (Moderate; fixed 1.0.1)
@@ -14,7 +19,23 @@ fastapi==0.141.1
 #   GHSA-jp82-jpqv-5vv3 / CVE-2026-54282 — unvalidated path poisons request.url.hostname (Low, CVSS 3.7; fixed 1.3.0)
 #   GHSA-82w8-qh3p-5jfq / CVE-2026-54283 — request.form() urlencoded DoS (High, CVSS 7.5; fixed 1.3.1)
 # Also covers CVE-2025-62727 (FileResponse Range-header DoS) and CVE-2025-54121.
-starlette>=1.3.1
+# Floor raised to 1.11.2 (2026-12-28 audit) — closes the 2026-12-18/19
+# advisories (repository advisories, not yet in the PyPI advisory feeds that
+# pip-audit and OSV read):
+#   GHSA-r9ph-x68w-rx5r / CVE-2026-155940 — route patterns anchored with "$"
+#     match a trailing %0A, so /api/auth/login%0A ran login while missing the
+#     rate limiter's exact path match (Moderate, CVSS 4.8; fixed 1.11.1).
+#     Reachable before this floor; RateLimitMiddleware now also refuses
+#     control characters in the path.
+#   GHSA-g2cf-gvmv-xqv6 / CVE-2026-155725 — client-chosen multipart charset
+#     (e.g. punycode) decoded in quadratic time (High, CVSS 7.5; fixed 1.11.0).
+#     Not reachable: no route parses a form (multipart bodies get 422).
+#   GHSA-c375-xmjr-3hg8 / CVE-2026-156195 — regex backtracking on routes with
+#     several parameters in one segment (Moderate, CVSS 5.9; fixed 1.11.2).
+#     Not reachable: every route has at most one parameter per segment.
+#   GHSA-x93w-7jmp-whwp / CVE-2026-152758 — StaticFiles serves NTFS alternate
+#     data streams (Low, CVSS 3.7; Windows only; fixed 1.11.2). Not reachable.
+starlette>=1.11.2
 # 0.55.0 (2026-11-28) escapes '"' in the access-log request line; 0.54.0 wrote
 # a raw '"' from the query string, so a client could break the line's quoting
 # for log parsers. No advisory. Drops Python 3.10 (the image runs 3.12).
@@ -139,3 +160,12 @@ aiosqlite==0.22.1
 # Moderate, CVSS 6.6) for every resolve. Not reachable: qbitread only reads
 # .env through pydantic-settings and never writes it.
 pydantic-settings==2.16.4
+# Security floor 1.2.5 — python-dotenv is an unpinned transitive dep
+# (pydantic-settings asks for >=1.2.2), so without a floor a stale resolver or
+# cached layer can regress. Closes GHSA-3f4c-pq79-c39p / CVE-2026-142609 —
+# `dotenv list --format=shell|export` prints keys unquoted, so a crafted .env
+# key runs shell commands when the output is eval'd (High, CVSS 7.3; affects
+# 0.21.0-1.2.4; fixed 1.2.5, 2026-12-26). Not reachable: qbitread never runs
+# the `dotenv` CLI, but the image ships it (/venv/bin/dotenv, with click
+# installed for uvicorn). 2026-12-28 audit.
+python-dotenv>=1.2.5

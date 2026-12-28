@@ -8,6 +8,8 @@
 .envrc
 .secret_key
 **/.secret_key
+.secret_key.*
+**/.secret_key.*
 **/*.pem
 **/*.key
 **/*.p12
@@ -76,6 +78,11 @@ data/
 *.sqlite-shm
 *.sqlite3-wal
 *.sqlite3-shm
+*.db.bak
+*.db.backup
+*.db.old
+*.sqlite.bak
+*.sqlite3.bak
 *.log
 
 # IDE & OS

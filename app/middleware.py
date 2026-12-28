@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 # Regex to validate CSP source values: scheme://host[:port] only
 _CSP_ORIGIN_RE = re.compile(r"^https?://[a-zA-Z0-9\-._~:]+$")
 
+# ASCII control characters (C0 and DEL), as uvicorn decodes them from %00..%1F
+# and %7F. No qbitread URL contains one.
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
 
 def _route_path(scope: Scope) -> str:
     """The path routing matches on: scope["path"] minus any server root_path.
@@ -184,7 +188,19 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # Match on the ASGI scope path (see _route_path), not request.url.path:
         # a crafted Host header can poison request.url.path and let an attacker
         # slip past the login rate limiter.
-        if _route_path(request.scope) == self.path and request.method == "POST":
+        path = _route_path(request.scope)
+        # starlette before 1.11.1 anchored route patterns with "$", which also
+        # matches before a trailing "\n": POST /api/auth/login%0A ran the login
+        # route but missed the exact match below, so it was never limited
+        # (GHSA-r9ph-x68w-rx5r / CVE-2026-155940). Refuse every control
+        # character before routing, whatever starlette version is installed.
+        if _CONTROL_CHAR_RE.search(path):
+            return Response(
+                content='{"detail":"Not Found"}',
+                status_code=404,
+                media_type="application/json",
+            )
+        if path == self.path and request.method == "POST":
             ip = self._get_client_ip(request)
             now = time.time()
 

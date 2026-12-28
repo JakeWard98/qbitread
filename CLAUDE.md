@@ -120,6 +120,7 @@ Browser  -->  FastAPI (auth + proxy)  -->  qBittorrent API
 ### Rate Limiting
 
 - Login endpoint is rate-limited to 5 attempts per minute per IP (sliding window).
+- `RateLimitMiddleware` answers 404 to any `_route_path` holding an ASCII control character (`\x00`-`\x1f`, `\x7f`), before routing. starlette before 1.11.1 anchored route patterns with `$`, which also matches before a trailing `\n`, so `POST /api/auth/login%0A` ran the login route but missed the limiter's exact path match (GHSA-r9ph-x68w-rx5r / CVE-2026-155940). Keep the check even with the `starlette>=1.11.2` floor: it holds whatever starlette a stale build resolves. Any new exact-path security check belongs after it.
 - Honours `X-Forwarded-For` only when the direct peer is in `TRUSTED_PROXIES`, and then uses the right-most hop not in `TRUSTED_PROXIES` (never the client-supplied left-most entry). Every `X-Forwarded-For` header line is joined, in order, before that walk: a proxy that adds its own line (HAProxy's `option forwardfor`) puts it after the client's. IPv6 clients are bucketed per /64.
 - `TRUSTED_PROXIES` entries are validated and normalised to networks at startup. A malformed entry (or a host name) stops the app with a config error, instead of silently disabling the entries after it.
 - uvicorn runs with `--no-proxy-headers` (Dockerfile CMD and the dev command). Without it, uvicorn rewrites the client address from `X-Forwarded-For` for any loopback peer, before this check runs.
@@ -140,7 +141,7 @@ Applied via `SecurityHeadersMiddleware` in `app/middleware.py`:
 
 - Every connection is opened through `_connect()` in `app/database.py`, which builds a `_HardenedConnection` (passed to `aiosqlite.connect` as `factory`). Do not call `aiosqlite.connect` anywhere else.
 - `_HardenedConnection` turns on `SQLITE_DBCONFIG_DEFENSIVE` (no `writable_schema`, and no writes to `sqlite_dbpage` or shadow tables), turns off `SQLITE_DBCONFIG_TRUSTED_SCHEMA`, and installs an authorizer that denies `CREATE VIRTUAL TABLE`, `DROP` of a virtual table, `ATTACH` and `DETACH`. It refuses to open a database whose `PRAGMA table_list` shows a virtual table: the app never creates one, so the file has been tampered with. Startup then fails, and requests get a 500. That pragma runs under `_pragma_only`, an authorizer that denies everything but the pragma: unguarded, `table_list` connects each virtual table to count its columns, which runs FTS5 code on the planted file before the refusal.
-- Why: the image's Debian `libsqlite3` is built with FTS5, which keeps getting code-execution CVEs (CVE-2026-119373, -119374, -154739, -154740; CVSS 4.0 8.5) with no fixed package yet. All of them need a virtual table. The fixed library ships with the release build's `apt-get upgrade` once Debian publishes it. Keep this hardening anyway: qbitread needs no virtual tables.
+- Why: the image's Debian `libsqlite3` is built with FTS5, which keeps getting code-execution CVEs (CVE-2026-119373, -119374, -154739, -154740, -159452; CVSS 4.0 8.5) with no fixed package yet. All of them need a virtual table. The fixed library ships with the release build's `apt-get upgrade` once Debian publishes it. Keep this hardening anyway: qbitread needs no virtual tables.
 - `Connection.setconfig()` needs Python 3.12 or newer.
 
 ### Same-Origin Only
@@ -164,7 +165,7 @@ Applied via `SecurityHeadersMiddleware` in `app/middleware.py`:
 - **Middleware order matters**: SecurityHeaders -> RateLimiting -> CSRF -> BodySizeLimit (applied in reverse in `main.py`). BodySizeLimit (64 KiB, 413) must stay innermost.
 - **Error handling**: qBit client returns structured error responses; frontend shows connection status indicator with error messages.
 - **Frontend polling**: Dashboard polls `/api/torrents` and `/api/transfer` at a configurable interval (default 5 seconds, stored in `app_settings` DB table, adjustable via admin panel). On errors, it backs off exponentially up to 60 seconds.
-- **Dependencies are pinned** in `requirements.txt`. Direct deps use `==` (starlette uses a `>=` security floor). Security-relevant transitive deps (`h11`, `anyio`, `idna`, `certifi`, `pydantic`) carry `>=` floors, each with a comment naming the advisory it closes. Update versions deliberately.
+- **Dependencies are pinned** in `requirements.txt`. Direct deps use `==` (starlette uses a `>=` security floor). Security-relevant transitive deps (`h11`, `anyio`, `idna`, `certifi`, `pydantic`, `python-dotenv`) carry `>=` floors, each with a comment naming the advisory it closes. Update versions deliberately.
 
 ## Environment Variables
 
